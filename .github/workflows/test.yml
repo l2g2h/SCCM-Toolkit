@@ -5,20 +5,35 @@ on:
   pull_request:
 
 jobs:
-  test:
+  windows-powershell-5-1:
+    name: Pester on Windows PowerShell 5.1
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
-    name: Pester on ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Pester 5
-        shell: ${{ matrix.shell }}
+        shell: powershell
         run: Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
       - name: Run unit tests
-        shell: ${{ matrix.shell }}
+        shell: powershell
+        run: |
+          Import-Module Pester -MinimumVersion 5.5.0
+          $PSVersionTable.PSVersion
+          $config = New-PesterConfiguration
+          $config.Run.Path = './tests'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config
+
+  powershell-7:
+    name: Pester on PowerShell 7
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Pester 5
+        shell: pwsh
+        run: Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
+      - name: Run unit tests
+        shell: pwsh
         run: |
           Import-Module Pester -MinimumVersion 5.5.0
           $PSVersionTable.PSVersion
