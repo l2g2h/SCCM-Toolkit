@@ -1,0 +1,318 @@
+# SccmToolkit - read-only assessment checks for a Configuration Manager site.
+# MIT License. See LICENSE in the repository root.
+# Works in Windows PowerShell 5.1 and PowerShell 7. Reads the SMS Provider over CIM. Changes nothing.
+
+Set-StrictMode -Version 2.0
+
+# Source: https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions
+# Read 2026-12-04. Add a row when Microsoft publishes a new version.
+$script:SctSupportTable = @(
+    [pscustomobject]@{ Build = 9152; Version = '2609'; SupportEnd = [datetime]'2028-03-28' }
+    [pscustomobject]@{ Build = 9146; Version = '2603'; SupportEnd = [datetime]'2027-11-05' }
+    [pscustomobject]@{ Build = 9141; Version = '2509'; SupportEnd = [datetime]'2027-05-12' }
+    [pscustomobject]@{ Build = 9135; Version = '2503'; SupportEnd = [datetime]'2026-09-30' }
+    [pscustomobject]@{ Build = 9132; Version = '2409'; SupportEnd = [datetime]'2026-06-04' }
+    [pscustomobject]@{ Build = 9128; Version = '2403'; SupportEnd = [datetime]'2025-10-22' }
+    [pscustomobject]@{ Build = 9122; Version = '2309'; SupportEnd = [datetime]'2025-04-09' }
+    [pscustomobject]@{ Build = 9106; Version = '2303'; SupportEnd = [datetime]'2024-10-10' }
+    [pscustomobject]@{ Build = 9096; Version = '2211'; SupportEnd = [datetime]'2024-06-05' }
+    [pscustomobject]@{ Build = 9088; Version = '2207'; SupportEnd = [datetime]'2024-02-12' }
+)
+
+function Get-SctCimData {
+    <#
+    .SYNOPSIS
+    The single place where the module reads from a site. Unit tests replace this function.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $Query,
+        [string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        [string] $Namespace,
+        $CimSession
+    )
+    if (-not $Namespace) {
+        if (-not $SiteCode) { throw 'SiteCode is required when no Namespace is given.' }
+        $Namespace = 'root\sms\site_{0}' -f $SiteCode
+    }
+    $cimParams = @{ Namespace = $Namespace; Query = $Query; ErrorAction = 'Stop' }
+    if ($CimSession) {
+        $cimParams['CimSession'] = $CimSession
+    }
+    elseif ($SiteServer -and $SiteServer -notin @('localhost', '.', $env:COMPUTERNAME)) {
+        $cimParams['ComputerName'] = $SiteServer
+    }
+    Get-CimInstance @cimParams
+}
+
+function New-SctResult {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $Id,
+        [Parameter(Mandatory = $true)][string] $Name,
+        [Parameter(Mandatory = $true)][string] $Area,
+        [Parameter(Mandatory = $true)][ValidateSet('Pass', 'Warning', 'Fail', 'Info', 'Error')][string] $Status,
+        [Parameter(Mandatory = $true)][string] $Summary,
+        [string] $SiteCode,
+        [string] $Source,
+        $Data
+    )
+    [pscustomobject]@{
+        PSTypeName = 'SccmToolkit.Result'
+        Id         = $Id
+        Name       = $Name
+        Area       = $Area
+        Status     = $Status
+        Summary    = $Summary
+        SiteCode   = $SiteCode
+        Source     = $Source
+        Data       = $Data
+        CheckedAt  = (Get-Date)
+    }
+}
+
+function Get-SctSupportTable {
+    <#
+    .SYNOPSIS
+    Returns the Configuration Manager version and support end date table the module uses.
+    #>
+    [CmdletBinding()]
+    param()
+    $script:SctSupportTable
+}
+
+function Get-SctSiteCode {
+    <#
+    .SYNOPSIS
+    Finds the site code served by the SMS Provider on a server.
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $rows = @(Get-SctCimData -Namespace 'root\sms' -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT SiteCode, ProviderForLocalSite FROM SMS_ProviderLocation')
+    $local = @($rows | Where-Object { $_.ProviderForLocalSite })
+    if ($local.Count -gt 0) { return [string]$local[0].SiteCode }
+    if ($rows.Count -gt 0) { return [string]$rows[0].SiteCode }
+    throw "No SMS Provider found on '$SiteServer'."
+}
+
+function ConvertFrom-SctCoMgmtWorkloadFlag {
+    <#
+    .SYNOPSIS
+    Turns a co-management workload number into the list of workloads it stands for.
+    .NOTES
+    Flag values as listed in https://learn.microsoft.com/troubleshoot/mem/intune/comanage-configmgr/troubleshoot-co-management-workloads (to confirm against a live site)
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][int] $Value)
+    $map = @(
+        @{ Flag = 2; Name = 'Compliance policies' }
+        @{ Flag = 4; Name = 'Resource access policies' }
+        @{ Flag = 8; Name = 'Device configuration' }
+        @{ Flag = 16; Name = 'Windows Update policies' }
+        @{ Flag = 32; Name = 'Endpoint Protection' }
+        @{ Flag = 64; Name = 'Client apps' }
+        @{ Flag = 128; Name = 'Office Click-to-Run apps' }
+    )
+    $names = @()
+    foreach ($entry in $map) {
+        if (($Value -band $entry.Flag) -eq $entry.Flag) { $names += $entry.Name }
+    }
+    , $names
+}
+
+function Test-SctSiteVersion {
+    <#
+    .SYNOPSIS
+    Reads the site version and reports whether Microsoft still supports it.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [int] $WarnDays = 90,
+        [datetime] $AsOf = (Get-Date)
+    )
+    $id = 'SCT.SITE.001'; $name = 'Site version is in support'; $area = 'Site'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions'
+    $site = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT SiteCode, Version, BuildNumber, Type FROM SMS_Site WHERE SiteCode='{0}'" -f $SiteCode)) | Select-Object -First 1
+    if (-not $site) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary "Site '$SiteCode' was not returned by the SMS Provider."
+    }
+    $build = [int]$site.BuildNumber
+    $table = Get-SctSupportTable
+    $row = $table | Where-Object { $_.Build -eq $build } | Select-Object -First 1
+    $data = [pscustomobject]@{ Version = [string]$site.Version; Build = $build; Release = $null; SupportEnd = $null; DaysLeft = $null }
+    if (-not $row) {
+        $newest = ($table | Measure-Object -Property Build -Maximum).Maximum
+        if ($build -gt $newest) {
+            return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+                -Summary "Build $build is newer than this module's support table. Update the table."
+        }
+        return New-SctResult -Id $id -Name $name -Area $area -Status Fail -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "Build $build is not in Microsoft's list of supported versions."
+    }
+    $daysLeft = [int][math]::Floor(($row.SupportEnd - $AsOf.Date).TotalDays)
+    $data.Release = $row.Version; $data.SupportEnd = $row.SupportEnd; $data.DaysLeft = $daysLeft
+    $endText = $row.SupportEnd.ToString('yyyy-MM-dd')
+    if ($daysLeft -lt 0) {
+        $status = 'Fail'; $summary = "Version $($row.Version) went out of support on $endText."
+    }
+    elseif ($daysLeft -le $WarnDays) {
+        $status = 'Warning'; $summary = "Version $($row.Version) leaves support on $endText ($daysLeft days)."
+    }
+    else {
+        $status = 'Pass'; $summary = "Version $($row.Version) is supported until $endText."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctCoManagement {
+    <#
+    .SYNOPSIS
+    Reports whether co-management is configured at the site.
+    .NOTES
+    Reads the co-management configuration policies. Workload slider positions are not read yet.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.COMGMT.001'; $name = 'Co-management is configured'; $area = 'Co-management'
+    $source = 'https://learn.microsoft.com/intune/configmgr/comanage/how-to-enable'
+    $policies = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query "SELECT LocalizedDisplayName, IsAssigned FROM SMS_ConfigurationPolicy WHERE LocalizedDisplayName LIKE 'CoMgmtSettings%'")
+    $data = @($policies | ForEach-Object {
+            [pscustomobject]@{ Policy = [string]$_.LocalizedDisplayName; IsAssigned = [bool]$_.IsAssigned }
+        })
+    $prod = $data | Where-Object { $_.Policy -eq 'CoMgmtSettingsProd' } | Select-Object -First 1
+    if ($data.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'Co-management is not configured at this site.'
+    }
+    $pilotCount = @($data | Where-Object { $_.Policy -ne 'CoMgmtSettingsProd' -and $_.IsAssigned }).Count
+    if ($prod -and $prod.IsAssigned) {
+        $summary = "Co-management is enabled for production. Assigned pilot policies: $pilotCount."
+    }
+    else {
+        $summary = "Co-management policies exist but production is not assigned. Assigned pilot policies: $pilotCount."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctClientPush {
+    <#
+    .SYNOPSIS
+    Reports whether automatic site-wide client push is on and whether it may fall back to NTLM.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.CLIENT.001'; $name = 'Automatic client push is off'; $area = 'Client deployment'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation'
+    $props = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT PropertyName, Value, Value1 FROM SMS_SCI_SCProperty WHERE SiteCode='{0}' AND ItemType='SMS_DISCOVERY_DATA_MANAGER'" -f $SiteCode))
+    $settings = $props | Where-Object { $_.PropertyName -eq 'SETTINGS' } | Select-Object -First 1
+    $kerberos = $props | Where-Object { $_.PropertyName -eq 'ENABLEKERBEROSCHECK' } | Select-Object -First 1
+    if (-not $settings) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary 'The client push setting was not found in the site control data.'
+    }
+    $autoPush = ([string]$settings.Value1 -eq 'Active')
+    $ntlmFallback = $null
+    if ($kerberos) { $ntlmFallback = ([int]$kerberos.Value -ne 3) }
+    $data = [pscustomobject]@{ AutomaticClientPush = $autoPush; NtlmFallbackAllowed = $ntlmFallback }
+    if ($autoPush) {
+        $status = 'Warning'; $summary = 'Automatic site-wide client push is on. It reinstalls removed clients and must be off before a cutover.'
+    }
+    else {
+        $status = 'Pass'; $summary = 'Automatic site-wide client push is off.'
+    }
+    if ($ntlmFallback) {
+        $status = 'Warning'; $summary = $summary + ' Client push may fall back to NTLM.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctInactiveClient {
+    <#
+    .SYNOPSIS
+    Reports the share of clients in All Systems that the site counts as inactive.
+    .NOTES
+    The limit is this toolkit's convention, not a Microsoft limit. Change it with -MaxInactivePercent.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [double] $MaxInactivePercent = 10,
+        [string] $CollectionId = 'SMS00001'
+    )
+    $id = 'SCT.CLIENT.002'; $name = 'Inactive clients are within the limit'; $area = 'Client health'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/core/clients/status/sms_ch_summarycurrent-server-wmi-class'
+    $row = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT ClientsTotal, ClientsActive, ClientsInactive FROM SMS_CH_SummaryCurrent WHERE CollectionID='{0}'" -f $CollectionId)) | Select-Object -First 1
+    if (-not $row) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary "No client summary was returned for collection $CollectionId."
+    }
+    $total = [int]$row.ClientsTotal; $inactive = [int]$row.ClientsInactive
+    if ($total -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source `
+            -Data ([pscustomobject]@{ Total = 0; Inactive = 0; InactivePercent = 0 }) -Summary 'The site reports no clients.'
+    }
+    $percent = [math]::Round(100 * $inactive / $total, 1)
+    $data = [pscustomobject]@{ Total = $total; Inactive = $inactive; InactivePercent = $percent }
+    if ($percent -gt $MaxInactivePercent) { $status = 'Warning' } else { $status = 'Pass' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$inactive of $total clients are inactive ($percent%). Limit: $MaxInactivePercent%."
+}
+
+function Invoke-SctAssessment {
+    <#
+    .SYNOPSIS
+    Runs every check against one site and returns one result row per check.
+    .EXAMPLE
+    Invoke-SctAssessment | Format-Table Id, Status, Summary -AutoSize
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $SiteServer = 'localhost',
+        [string] $SiteCode,
+        $CimSession
+    )
+    if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
+    $common = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
+    $checks = [ordered]@{
+        'SCT.SITE.001'   = 'Test-SctSiteVersion'
+        'SCT.COMGMT.001' = 'Test-SctCoManagement'
+        'SCT.CLIENT.001' = 'Test-SctClientPush'
+        'SCT.CLIENT.002' = 'Test-SctInactiveClient'
+    }
+    foreach ($checkId in $checks.Keys) {
+        $command = $checks[$checkId]
+        try {
+            & $command @common
+        }
+        catch {
+            New-SctResult -Id $checkId -Name $command -Area 'Run' -Status Error -SiteCode $SiteCode `
+                -Summary ("The check could not run: {0}" -f $_.Exception.Message)
+        }
+    }
+}
+
+Export-ModuleMember -Function Invoke-SctAssessment, Test-SctSiteVersion, Test-SctCoManagement, Test-SctClientPush,
+    Test-SctInactiveClient, Get-SctSiteCode, Get-SctSupportTable, ConvertFrom-SctCoMgmtWorkloadFlag
