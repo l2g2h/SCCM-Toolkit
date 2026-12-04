@@ -9,7 +9,13 @@ jobs:
     name: Pester on Windows PowerShell 5.1
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # Plain clone instead of actions/checkout: this repository uses SHA-256 object names,
+      # which the checkout action could not fetch.
+      - name: Get the code
+        shell: powershell
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: git clone --depth 1 --branch $env:BRANCH "https://github.com/$env:GITHUB_REPOSITORY" .
       - name: Install Pester 5
         shell: powershell
         run: Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
@@ -28,7 +34,13 @@ jobs:
     name: Pester on PowerShell 7
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      # Plain clone instead of actions/checkout: this repository uses SHA-256 object names,
+      # which the checkout action could not fetch.
+      - name: Get the code
+        shell: pwsh
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: git clone --depth 1 --branch $env:BRANCH "https://github.com/$env:GITHUB_REPOSITORY" .
       - name: Install Pester 5
         shell: pwsh
         run: Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
