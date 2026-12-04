@@ -1,0 +1,64 @@
+# SCCM-Toolkit
+
+Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
+
+Status: first trial. Four checks. Unit tested with made-up data; not yet run against a live site.
+
+## What it does
+
+Each check is a PowerShell function that reads the SMS Provider over CIM and returns one result row. Nothing is changed on the site.
+
+| Id | Check | What it reads |
+|---|---|---|
+| SCT.SITE.001 | Site version is in support | `SMS_Site` version and build, compared with Microsoft's support end dates |
+| SCT.COMGMT.001 | Co-management is configured | Co-management configuration policies and whether they are assigned |
+| SCT.CLIENT.001 | Automatic client push is off | Client push and NTLM fallback settings in the site control data |
+| SCT.CLIENT.002 | Inactive clients are within the limit | Client summary for All Systems |
+
+## Requirements
+
+- Windows PowerShell 5.1 or PowerShell 7.
+- A Configuration Manager role that can read the site (Read-only Analyst is the intent; lowest working role not yet confirmed).
+- Run on the site server, or on any Windows machine that can reach the SMS Provider.
+- Pester 5 only if you want the Pester run. The checks themselves need nothing installed.
+
+## Run it
+
+```powershell
+Import-Module .\src\SccmToolkit\SccmToolkit.psd1
+Invoke-SctAssessment -SiteServer cm01.contoso.com | Format-Table Id, Status, Summary -AutoSize
+```
+
+As Pester tests:
+
+```powershell
+$container = New-PesterContainer -Path .\checks\Site.Assessment.Tests.ps1 -Data @{ SiteServer = 'cm01.contoso.com' }
+Invoke-Pester -Container $container -Output Detailed
+```
+
+## Result row
+
+`Id`, `Name`, `Area`, `Status` (Pass, Warning, Fail, Info, Error), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `Data`, `CheckedAt`.
+
+## Known gaps
+
+- Workload slider positions are not read yet. `ConvertFrom-SctCoMgmtWorkloadFlag` decodes a workload number once one is read.
+- The client push property names (`SETTINGS`, `ENABLEKERBEROSCHECK`) are not documented by Microsoft; they need confirming against a live site.
+- The inactive-client limit (10%) is this toolkit's convention, not a Microsoft limit.
+- The support date table is a copy of Microsoft's list and needs a new row for each new version.
+
+## Tests
+
+```powershell
+Invoke-Pester -Path .\tests
+```
+
+Unit tests replace every site read with made-up Contoso data. GitHub Actions runs them on Windows PowerShell 5.1 and PowerShell 7.
+
+## Privacy
+
+Results contain server names and site codes. Keep result files out of this repository and out of issues and pull requests.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
