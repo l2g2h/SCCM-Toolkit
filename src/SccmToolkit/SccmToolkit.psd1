@@ -1,0 +1,29 @@
+@{
+    RootModule           = 'SccmToolkit.psm1'
+    ModuleVersion        = '0.1.0'
+    GUID                 = '6f0f3a52-8f7e-4a3d-9c57-2b1d4e9a7c10'
+    Author               = 'SCCM-Toolkit contributors'
+    Copyright            = '(c) SCCM-Toolkit contributors. MIT License.'
+    Description          = 'Read-only assessment checks for a Configuration Manager site, for projects moving to co-management or to Intune only.'
+    PowerShellVersion    = '5.1'
+    CompatiblePSEditions = @('Desktop', 'Core')
+    FunctionsToExport    = @(
+        'Invoke-SctAssessment'
+        'Test-SctSiteVersion'
+        'Test-SctCoManagement'
+        'Test-SctClientPush'
+        'Test-SctInactiveClient'
+        'Get-SctSiteCode'
+        'Get-SctSupportTable'
+        'ConvertFrom-SctCoMgmtWorkloadFlag'
+    )
+    CmdletsToExport      = @()
+    VariablesToExport    = @()
+    AliasesToExport      = @()
+    PrivateData          = @{
+        PSData = @{
+            Tags       = @('ConfigMgr', 'SCCM', 'MECM', 'Assessment', 'CoManagement', 'Pester')
+            LicenseUri = 'https://opensource.org/licenses/MIT'
+        }
+    }
+}
