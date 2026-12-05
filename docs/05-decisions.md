@@ -4,6 +4,8 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 ## 2026-12-04
 
+**Pack rules for "is there a replacement" tests.** (Maintainer.) *Assigned* means any include assignment (All users, All devices or a group); an exclusion alone does not count, and the result says which. A missing replacement ends as **Investigate**, not Failed, because the organization may deliver it another way. The automatic enrollment test is included although it needs one more read permission; without the permission it is **Skipped** with the manual steps. How count rows report is deferred until a report from a real tenant has been seen. Tests that run an existing Maester test keep Maester's verdict (**convention**, not yet asked).
+
 **The Microsoft 365 half is one Maester pack in this repository, code `CMMIG`, with themes as number ranges.** (Maintainer.) One install and one run, like the maintainer's other pack; the range tells the theme (1xxx enrollment, 2xxx co-management, 3xxx join state, 4xxx replacement coverage). Folder `maester-pack/configmgr-migration`.
 
 **Pack limits: 21 days without an Intune sync, 90 days without an Entra sign-in.** (Maintainer.) Set in one helper, `Get-CmMigrationLimit`.

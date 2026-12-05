@@ -2,6 +2,15 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## Pack 0.2.0 (2026-12-04)
+
+Sixteen more tests; the pack now covers all four themes (twenty-two tests).
+
+- 1xxx enrollment: 1001 MDM authority (runs MT.1105), 1002 automatic MDM enrollment (skipped without `Policy.Read.All`), 1003 enrollment restrictions, 1004 device limit (information), 1005 Enrollment Status Page.
+- 4xxx replacement coverage: 4001 no-policy-is-not-compliant (MT.1054), 4002 Windows compliance policy assigned, 4003 configuration profiles (information), 4004 update ring assigned, 4005 feature update builds (MT.1102), 4006 Win32 apps assigned, 4007 BitLocker (MT.1123), 4008 Windows LAPS (MT.1177), 4009 attack surface reduction (MT.1178), 4010 Autopilot profile assigned, 4011 device clean-up rule (MT.1053).
+- Rules: assigned = any include assignment; a missing replacement ends as Investigate; a missing permission ends as Skipped.
+- The test workflow now validates the pack with Maester's `Test-MtPack` on every push.
+
 ## 0.10.1 (2026-12-04)
 
 Default limits changed, as decided by the maintainer:
