@@ -2,7 +2,7 @@
 
 Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
 
-Status: first trial. Sixteen checks. Unit tested with made-up data; not yet run against a live site.
+Status: first trial. Twenty checks. Unit tested with made-up data; not yet run against a live site.
 
 ## What it does
 
@@ -26,6 +26,10 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 | SCT.COMGMT.005 | Clients enrolled in Intune | Co-management state per client (undocumented) |
 | SCT.JOIN.001 | Device join state | Co-management state per client (undocumented) |
 | SCT.CLOUD.001 | Cloud management gateway in use | Site system roles |
+| SCT.SEC.001 | PXE distribution points have a password | Distribution point settings (undocumented) |
+| SCT.SEC.002 | Boot images have command support off | Boot images |
+| SCT.SEC.003 | Administrative users | Administrative users and their roles |
+| SCT.SEC.004 | Forests managed by the hierarchy | Forest records (unconfirmed) |
 
 ## Requirements
 

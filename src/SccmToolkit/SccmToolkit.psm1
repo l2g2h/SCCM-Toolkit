@@ -40,6 +40,10 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.SUP.001'; Command = 'Test-SctSoftwareUpdatePoint'; Priority = 'High'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.001'; Command = 'Test-SctApplication'; Priority = 'High'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.003'; Command = 'Test-SctTaskSequence'; Priority = 'High'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SEC.001'; Command = 'Test-SctPxePassword'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.SEC.002'; Command = 'Test-SctBootImageCommandSupport'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SEC.003'; Command = 'Test-SctAdministrator'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SEC.004'; Command = 'Test-SctForest'; Priority = 'Medium'; DataSource = 'Undocumented' }
 )
 
 function Get-SctCimData {
@@ -722,6 +726,140 @@ function Test-SctCloudManagementGateway {
         -Summary "$($servers.Count) cloud management gateway connection point(s). Internet-only clients must be handled before the gateway is deleted, and it must be deleted from the console."
 }
 
+function Test-SctPxePassword {
+    <#
+    .SYNOPSIS
+    Reports distribution points that answer PXE requests without a password.
+    .NOTES
+    The property names are not documented by Microsoft; confirm against a live site. The check cannot judge
+    how strong a password is.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SEC.001'; $name = 'PXE distribution points have a password'; $area = 'Security'
+    $source = 'https://learn.microsoft.com/intune/configmgr/osd/deploy-use/use-pxe-to-deploy-windows-over-the-network'
+    $roles = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_SysResUse WHERE SiteCode='{0}' AND RoleName='SMS Distribution Point'" -f $SiteCode))
+    $pxe = 0; $withoutPassword = 0; $unknownComputers = 0
+    foreach ($role in $roles) {
+        $props = @($role.Props) | Where-Object { $_ }
+        $isPxe = $props | Where-Object { $_.PropertyName -eq 'IsPXE' } | Select-Object -First 1
+        if (-not $isPxe -or [int]$isPxe.Value -ne 1) { continue }
+        $pxe++
+        $password = $props | Where-Object { $_.PropertyName -eq 'PXEPassword' } | Select-Object -First 1
+        if (-not $password -or -not [string]$password.Value1) { $withoutPassword++ }
+        $unknown = $props | Where-Object { $_.PropertyName -eq 'SupportUnknownMachines' } | Select-Object -First 1
+        if ($unknown -and [int]$unknown.Value -eq 1) { $unknownComputers++ }
+    }
+    $data = [pscustomobject]@{ DistributionPoints = $roles.Count; PxeEnabled = $pxe; WithoutPassword = $withoutPassword; UnknownComputerSupport = $unknownComputers }
+    if ($pxe -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "No distribution point has PXE enabled ($($roles.Count) distribution points)."
+    }
+    if ($withoutPassword -gt 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "$withoutPassword of $pxe PXE-enabled distribution points have no PXE password. $unknownComputers accept unknown computers."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "All $pxe PXE-enabled distribution points have a PXE password. $unknownComputers accept unknown computers."
+}
+
+function Test-SctBootImageCommandSupport {
+    <#
+    .SYNOPSIS
+    Reports boot images that have command support (the F8 command prompt) enabled.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SEC.002'; $name = 'Boot images have command support off'; $area = 'Security'
+    $source = 'https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images'
+    $images = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT PackageID, EnableLabShell FROM SMS_BootImagePackage')
+    $enabled = @($images | Where-Object { $_.EnableLabShell }).Count
+    $data = [pscustomobject]@{ BootImages = $images.Count; CommandSupportEnabled = $enabled }
+    if ($enabled -gt 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "$enabled of $($images.Count) boot images have command support enabled. It gives anyone at the keyboard a system command prompt during deployment."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "None of the $($images.Count) boot images has command support enabled."
+}
+
+function Test-SctAdministrator {
+    <#
+    .SYNOPSIS
+    Counts administrative users and, where the role names are returned, Full Administrators.
+    .NOTES
+    The limit for Full Administrators is this toolkit's convention. Change it with -MaxFullAdministrators.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [int] $MaxFullAdministrators = 5
+    )
+    $id = 'SCT.SEC.003'; $name = 'Administrative users'; $area = 'Security'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/understand/fundamentals-of-role-based-administration'
+    $admins = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT LogonName, IsGroup, RoleNames FROM SMS_Admin')
+    $withRoles = @($admins | Where-Object { @($_.RoleNames | Where-Object { $_ }).Count -gt 0 })
+    $fullAdmins = @($withRoles | Where-Object { @($_.RoleNames) -contains 'Full Administrator' }).Count
+    $data = [pscustomobject]@{
+        Administrators     = $admins.Count
+        Groups             = @($admins | Where-Object { $_.IsGroup }).Count
+        FullAdministrators = $null
+        RolesReturned      = ($withRoles.Count -gt 0)
+    }
+    if ($admins.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No administrative users were returned.'
+    }
+    if ($withRoles.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "$($admins.Count) administrative users or groups. Their roles were not returned, so Full Administrators could not be counted."
+    }
+    $data.FullAdministrators = $fullAdmins
+    if ($fullAdmins -gt $MaxFullAdministrators) { $status = 'Warning' } else { $status = 'Pass' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($admins.Count) administrative users or groups, $fullAdmins with the Full Administrator role. Limit: $MaxFullAdministrators."
+}
+
+function Test-SctForest {
+    <#
+    .SYNOPSIS
+    Counts the Active Directory forests the hierarchy knows about.
+    .NOTES
+    Data source is not confirmed; check against a live site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SEC.004'; $name = 'Forests managed by the hierarchy'; $area = 'Security'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/communications-between-endpoints'
+    $forests = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT ForestFQDN FROM SMS_ADForest')
+    $names = @($forests | ForEach-Object { [string]$_.ForestFQDN } | Where-Object { $_ } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ Count = $names.Count; Forests = $names }
+    if ($names.Count -gt 1) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "The hierarchy knows $($names.Count) forests. One hierarchy that manages several forests or security tiers links their security."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "The hierarchy knows $($names.Count) forest."
+}
+
 function Invoke-SctAssessment {
     <#
     .SYNOPSIS
@@ -763,4 +901,5 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,
     Test-SctInactiveClient, Test-SctClientOperatingSystem, Test-SctSoftwareUpdatePoint, Test-SctApplication,
     Test-SctTaskSequence, Test-SctCoMgmtWorkload, Test-SctCoManagedDevice, Test-SctDeviceJoinState,
-    Test-SctCloudManagementGateway
+    Test-SctCloudManagementGateway, Test-SctPxePassword, Test-SctBootImageCommandSupport, Test-SctAdministrator,
+    Test-SctForest
