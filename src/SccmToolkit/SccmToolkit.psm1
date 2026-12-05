@@ -137,7 +137,7 @@ function Get-SctCimData {
     .PARAMETER CimSession
     An existing CIM session. When given, it wins over -SiteServer.
     .NOTES
-    Errors are not caught here (ErrorAction Stop). Invoke-SctAssessment catches them and turns them into an Error row.
+    Errors are not caught here (ErrorAction Stop). Invoke-SctAssessment catches them and turns them into an Investigate row.
     #>
     [CmdletBinding()]
     param(
@@ -175,7 +175,8 @@ function New-SctResult {
     Verified and VerifiedOn come from $script:SctVerifiedTable the same way.
 
     Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
-    out of support now. Info = a count or a fact, no judgement. Error = the check could not read what it needs.
+    out of support now. Info = a count or a fact, no judgement. Investigate = the check could not read what it
+    needs, or something went wrong in it: it says nothing about the site yet, so a person has to look.
     Skipped = the check was not run because the account lacks the access it needs; the summary gives the reason.
 
     Internal: not exported.
@@ -186,7 +187,7 @@ function New-SctResult {
     .PARAMETER Area
     Heading the check is grouped under in reports.
     .PARAMETER Status
-    Pass, Warning, Fail, Info or Error.
+    Pass, Warning, Fail, Info, Investigate or Skipped.
     .PARAMETER Summary
     One or two plain sentences: what was found and why it matters.
     .PARAMETER SiteCode
@@ -201,7 +202,7 @@ function New-SctResult {
         [Parameter(Mandatory = $true)][string] $Id,
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Area,
-        [Parameter(Mandatory = $true)][ValidateSet('Pass', 'Warning', 'Fail', 'Info', 'Error', 'Skipped')][string] $Status,
+        [Parameter(Mandatory = $true)][ValidateSet('Pass', 'Warning', 'Fail', 'Info', 'Investigate', 'Skipped')][string] $Status,
         [Parameter(Mandatory = $true)][string] $Summary,
         [string] $SiteCode,
         [string] $Source,
@@ -324,7 +325,7 @@ function Test-SctSiteVersion {
     READS: SMS_Site (Version, BuildNumber) for the site.
     DECIDES: looks the build number up in the support table (Get-SctSupportTable). Fail = past its support end
     date, or an old build that is not in the table. Warning = support ends within -WarnDays. Pass = supported.
-    Info = the build is newer than the table (update the table). Error = the site was not returned.
+    Info = the build is newer than the table (update the table). Investigate = the site was not returned.
     WHY: an unsupported site no longer gets security or quality fixes from Microsoft.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -356,7 +357,7 @@ function Test-SctSiteVersion {
     $site = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT SiteCode, Version, BuildNumber, Type FROM SMS_Site WHERE SiteCode='{0}'" -f $SiteCode)) | Select-Object -First 1
     if (-not $site) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary "Site '$SiteCode' was not returned by the SMS Provider."
     }
     # Match on the build number (9141), not the version text (5.00.9141.1000): hotfixes change the text.
@@ -452,7 +453,7 @@ function Test-SctClientPush {
     Check SCT.CLIENT.001.
     READS: SMS_SCI_SCProperty for item type SMS_DISCOVERY_DATA_MANAGER: property SETTINGS (Value1 = Active means
     automatic push is on) and ENABLEKERBEROSCHECK (Value 3 = Kerberos only; anything else allows NTLM fallback).
-    DECIDES: Warning when automatic push is on, or when NTLM fallback is allowed. Pass otherwise. Error when the
+    DECIDES: Warning when automatic push is on, or when NTLM fallback is allowed. Pass otherwise. Investigate when the
     setting is not found.
     WHY: automatic push reinstalls clients you remove during a cutover, and push with NTLM fallback is a known
     way to capture and relay the push account's credentials.
@@ -484,7 +485,7 @@ function Test-SctClientPush {
     $settings = $props | Where-Object { $_.PropertyName -eq 'SETTINGS' } | Select-Object -First 1
     $kerberos = $props | Where-Object { $_.PropertyName -eq 'ENABLEKERBEROSCHECK' } | Select-Object -First 1
     if (-not $settings) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary 'The client push setting was not found in the site control data.'
     }
     # NOT VERIFIED on a live site: 'Active' and the value 3 (Kerberos only) are what this check expects.
@@ -513,7 +514,7 @@ function Test-SctInactiveClient {
     Check SCT.CLIENT.002.
     READS: SMS_CH_SummaryCurrent for one collection (ClientsTotal, ClientsInactive).
     DECIDES: Warning when the inactive share is above -MaxInactivePercent. Pass otherwise. Info when the site has
-    no clients. Error when no summary row exists.
+    no clients. Investigate when no summary row exists.
     WHY: inactive clients are devices nobody is managing; in a migration they are the ones that get left behind.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -545,7 +546,7 @@ function Test-SctInactiveClient {
     $row = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT ClientsTotal, ClientsActive, ClientsInactive FROM SMS_CH_SummaryCurrent WHERE CollectionID='{0}'" -f $CollectionId)) | Select-Object -First 1
     if (-not $row) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary "No client summary was returned for collection $CollectionId."
     }
     $total = [int]$row.ClientsTotal; $inactive = [int]$row.ClientsInactive
@@ -751,7 +752,7 @@ function Test-SctSiteBackupTask {
     Check SCT.SITE.002.
     READS: SMS_SCI_SQLTask, the task named "Backup SMS Site Server" (Enabled).
     DECIDES: Pass when enabled. Warning when off (the site may be backed up by SQL Server instead; confirm).
-    Error when the task is not found.
+    Investigate when the task is not found.
     WHY: a migration changes the site; you want a way back before you start.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -781,7 +782,7 @@ function Test-SctSiteBackupTask {
     # The name is matched on either property because it is not confirmed which one carries it.
     $task = $tasks | Where-Object { $_.TaskName -eq 'Backup SMS Site Server' -or $_.ItemName -eq 'Backup SMS Site Server' } | Select-Object -First 1
     if (-not $task) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary 'The site backup task was not found in the site control data.'
     }
     $enabled = [bool]$task.Enabled
@@ -849,7 +850,7 @@ function Test-SctNetworkAccessAccount {
     .DESCRIPTION
     Check SCT.ACCT.001.
     READS: SMS_SCI_ClientComp for client component "Software Distribution", property list "Network Access User Names".
-    DECIDES: Pass when there are none. Warning when there are any, with the names in Data. Error when the
+    DECIDES: Pass when there are none. Warning when there are any, with the names in Data. Investigate when the
     component is not found.
     WHY: the network access account's password is sent to every client and can be recovered there. With
     Enhanced HTTP or PKI it is usually not needed at all.
@@ -879,7 +880,7 @@ function Test-SctNetworkAccessAccount {
     $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT * FROM SMS_SCI_ClientComp WHERE SiteCode='{0}' AND ClientComponentName='Software Distribution'" -f $SiteCode))
     if ($components.Count -eq 0) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary 'The software distribution client component was not found in the site control data.'
     }
     # PropLists is an embedded array on the component; the account names are the Values of one named list.
@@ -903,7 +904,7 @@ function Test-SctDiscoveryMethod {
     Check SCT.DISC.001.
     READS: SMS_SCI_Component rows whose name contains DISCOVERY; for each known method, property SETTINGS
     (Value1 = ACTIVE means enabled). Known methods: System, User, Group and Forest discovery, Network Discovery.
-    DECIDES: always Info, listing the enabled methods. Error when no discovery component is found.
+    DECIDES: always Info, listing the enabled methods. Investigate when no discovery component is found.
     WHY: discovery keeps creating device records from Active Directory. It has to be off before decommission and
     it shows how much the site still depends on AD DS.
     .PARAMETER SiteCode
@@ -950,7 +951,7 @@ function Test-SctDiscoveryMethod {
         $data += [pscustomobject]@{ Method = $entry.Method; Enabled = $enabled }
     }
     if ($data.Count -eq 0) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary 'No discovery components were found in the site control data.'
     }
     $enabledNames = @($data | Where-Object { $_.Enabled } | ForEach-Object { $_.Method })
@@ -1005,7 +1006,7 @@ function Test-SctCoMgmtWorkload {
     picks the rule whose name contains "Workload", or the third rule when none does, and decodes its number
     with ConvertFrom-SctCoMgmtWorkloadFlag.
     DECIDES: Pass when all seven workloads are on Intune. Info when none or some are (lists them). Info when no
-    production policy exists. Error when the number cannot be read.
+    production policy exists. Investigate when the number cannot be read.
     WHY: a workload still on Configuration Manager stops working when the client is removed.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -1054,7 +1055,7 @@ function Test-SctCoMgmtWorkload {
     if (-not $workloadRule -and $rules.Count -ge 3) { $workloadRule = $rules[2] }
     $number = 0
     if (-not $workloadRule -or -not [int]::TryParse([string]$workloadRule.Value, [ref]$number)) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Data ([pscustomobject]@{ Rules = $rules }) -Summary 'The policy exists but its workload value could not be read. The policy layout differs from what this check expects.'
     }
     $onIntune = ConvertFrom-SctCoMgmtWorkloadFlag -Value $number
@@ -1349,7 +1350,7 @@ function Test-SctAdministrator {
     Check SCT.SEC.003.
     READS: SMS_Admin (LogonName, IsGroup, RoleNames).
     DECIDES: Warning when Full Administrators exceed -MaxFullAdministrators. Pass otherwise. Info when the role
-    names come back empty (they may be a lazy property), with the plain count. Error when no administrator is returned.
+    names come back empty (they may be a lazy property), with the plain count. Investigate when no administrator is returned.
     WHY: a Full Administrator controls every managed device. Fewer is safer, and the list is what has to be
     reviewed before and after a migration.
     .PARAMETER SiteCode
@@ -1391,7 +1392,7 @@ function Test-SctAdministrator {
         RolesReturned      = ($withRoles.Count -gt 0)
     }
     if ($admins.Count -eq 0) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source -Data $data `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source -Data $data `
             -Summary 'No administrative users were returned.'
     }
     if ($withRoles.Count -eq 0) {
@@ -1455,7 +1456,7 @@ function Get-SctWorstStatus {
     Turns summarizer rows into one status. Shared by the component and site system checks.
     .DESCRIPTION
     Both summarizer classes use Status 0 = OK, 1 = warning, 2 = critical. Any critical row gives Fail, any
-    warning row gives Warning, no rows gives Error, otherwise Pass. Returns Status, Summary and Data (counts and
+    warning row gives Warning, no rows gives Investigate, otherwise Pass. Returns Status, Summary and Data (counts and
     the names of the critical rows). Internal: not exported.
     .PARAMETER Rows
     Rows from a summarizer class.
@@ -1475,7 +1476,7 @@ function Get-SctWorstStatus {
         Warning  = $warning.Count
         Names    = @($critical | ForEach-Object { [string]$_.$NameProperty } | Sort-Object -Unique)
     }
-    if ($rows.Count -eq 0) { $status = 'Error'; $summary = "No $What status was returned." }
+    if ($rows.Count -eq 0) { $status = 'Investigate'; $summary = "No $What status was returned." }
     elseif ($critical.Count -gt 0) { $status = 'Fail'; $summary = "$($critical.Count) of $($rows.Count) $What are in a critical state, $($warning.Count) in warning." }
     elseif ($warning.Count -gt 0) { $status = 'Warning'; $summary = "$($warning.Count) of $($rows.Count) $What are in a warning state." }
     else { $status = 'Pass'; $summary = "All $($rows.Count) $What report OK." }
@@ -1489,7 +1490,7 @@ function Test-SctComponentStatus {
     .DESCRIPTION
     Check SCT.OPS.001.
     READS: SMS_ComponentSummarizer (ComponentName, Status) for one tally interval.
-    DECIDES: Fail when any component is critical, Warning when any is in warning, Pass when all are OK, Error
+    DECIDES: Fail when any component is critical, Warning when any is in warning, Pass when all are OK, Investigate
     when nothing is returned. This is the same view as Monitoring > Component Status in the console.
     WHY: do not start a migration on a site that is already unhealthy; fix or note it first.
     .PARAMETER SiteCode
@@ -2090,7 +2091,7 @@ function Test-SctSiteServerDisk {
             }
         })
     if ($data.Count -eq 0) {
-        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+        return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
             -Summary 'No fixed disks were returned for the site server.'
     }
     $lowest = $data | Sort-Object FreePercent | Select-Object -First 1
@@ -2139,7 +2140,7 @@ function Test-SctSiteServerAdministrator {
         $group = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession `
                 -Query "SELECT Domain, Name FROM Win32_Group WHERE SID = 'S-1-5-32-544' AND LocalAccount = TRUE") | Select-Object -First 1
         if (-not $group) {
-            return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            return New-SctResult -Id $id -Name $name -Area $area -Status Investigate -SiteCode $SiteCode -Source $source `
                 -Summary 'The built-in Administrators group was not returned for the site server.'
         }
         # Win32_GroupUser links a group to its members. The group is named by its own key, quoted inside the query.
@@ -2170,7 +2171,7 @@ function Invoke-SctAssessment {
     .DESCRIPTION
     The main command. Finds the site code if you do not give one, then runs each row of the check table in
     order. A check that throws (no access, class missing, server unreachable) does not stop the run: it becomes
-    a row with Status Error and the message in Summary.
+    a row with Status Investigate and the message in Summary.
 
     A few checks need more than the SMS Provider (see Get-SctCheck, column Requires). Their access is tested
     once at the start. If it is missing, a warning names the checks that will be skipped and why, the run
@@ -2189,7 +2190,7 @@ function Invoke-SctAssessment {
     .EXAMPLE
     Invoke-SctAssessment | Format-Table Id, Priority, Status, Summary -AutoSize
     .EXAMPLE
-    Invoke-SctAssessment -SiteServer cm01.contoso.com | Where-Object Status -in Fail, Warning, Error
+    Invoke-SctAssessment -SiteServer cm01.contoso.com | Where-Object Status -in Fail, Warning, Investigate
     .EXAMPLE
     $r = Invoke-SctAssessment; $r | Export-SctResult -Path .\run-1.json; $r | Export-SctHtmlReport -Path .\assessment.html
     #>
@@ -2219,12 +2220,12 @@ function Invoke-SctAssessment {
                 -Summary ("Skipped: this check needs to read Windows on the site server and the account cannot. {0}" -f $access.ServerWmiReason)
             continue
         }
-        # One failing check must not stop the others: its error becomes an Error row.
+        # One failing check must not stop the others: its error becomes an Investigate row.
         try {
             & $check.Command @common
         }
         catch {
-            New-SctResult -Id $check.Id -Name $check.Command -Area 'Run' -Status Error -SiteCode $SiteCode `
+            New-SctResult -Id $check.Id -Name $check.Command -Area 'Run' -Status Investigate -SiteCode $SiteCode `
                 -Summary ("The check could not run: {0}" -f $_.Exception.Message)
         }
     }
@@ -2409,7 +2410,7 @@ function Export-SctHtmlReport {
     .SYNOPSIS
     Writes assessment results as one self-contained HTML page, findings that need attention first.
     .DESCRIPTION
-    One file, no scripts, no external files, so it can be mailed or attached. Order: Fail, Warning, Error, Info,
+    One file, no scripts, no external files, so it can be mailed or attached. Order: Fail, Warning, Investigate, Skipped, Info,
     Pass; inside each, High priority first. The check name links to its Microsoft Learn page. A check that reads
     undocumented data is marked "(unconfirmed data source)". All text from the site is HTML-encoded.
     Overwrites an existing file. Returns the file.
@@ -2434,7 +2435,7 @@ function Export-SctHtmlReport {
     process { foreach ($item in @($Result)) { $all.Add($item) } }
     end {
         # Sort order of the page: what needs attention first, then by priority, then by Id.
-        $statusRank = @{ Fail = 0; Warning = 1; Error = 2; Skipped = 3; Info = 4; Pass = 5 }
+        $statusRank = @{ Fail = 0; Warning = 1; Investigate = 2; Skipped = 3; Info = 4; Pass = 5 }
         $priorityRank = @{ High = 0; Medium = 1; Low = 2 }
         $sorted = @($all | Sort-Object -Property `
                 @{ Expression = { if ($statusRank.ContainsKey([string]$_.Status)) { $statusRank[[string]$_.Status] } else { 9 } } },
@@ -2447,11 +2448,11 @@ function Export-SctHtmlReport {
         [void]$builder.AppendLine('<!DOCTYPE html>')
         [void]$builder.AppendLine('<html lang="en"><head><meta charset="utf-8">')
         [void]$builder.AppendLine("<title>$(& $encode $Title)</title>")
-        [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem 1rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Error{color:#5c2e91;font-weight:600}.Skipped{color:#005a9e;font-weight:600}.Pass{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}</style>')
+        [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem 1rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Investigate{color:#5c2e91;font-weight:600}.Skipped{color:#005a9e;font-weight:600}.Pass{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}</style>')
         [void]$builder.AppendLine('</head><body>')
         [void]$builder.AppendLine("<h1>$(& $encode $Title)</h1>")
         [void]$builder.AppendLine('<p class="tiles">')
-        foreach ($status in @('Fail', 'Warning', 'Error', 'Skipped', 'Info', 'Pass')) {
+        foreach ($status in @('Fail', 'Warning', 'Investigate', 'Skipped', 'Info', 'Pass')) {
             $count = @($all | Where-Object { [string]$_.Status -eq $status }).Count
             [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>")
         }

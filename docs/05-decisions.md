@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what was decided, by whom, and the reason, so a later change can be weighed against it instead of rediscovering it. "Maintainer" is the repository owner. Entries marked **convention** were chosen by the assistant while building and have not been explicitly approved; they are the first things to question.
 
+## 2026-12-05
+
+**On-premises status words: `Skipped` stays for "the account lacks access"; `Error` becomes `Investigate`.** (Maintainer.) `Investigate` means the check could not read what it needs or something went wrong in it, so a person has to look; it says nothing about the site. Both halves of the toolkit now use Investigate for "could not judge". One difference remains and is the maintainer's to settle: in the pack a missing *permission* also ends as Investigate, while on-premises missing *access* ends as Skipped.
+
+**Pack tests that ran and found devices or settings with a problem keep `Investigate`.** (Maintainer.) Broken clients, devices not syncing, stale objects, a restriction that blocks Windows: a person has to look at the list before anything is certain.
+
+**The combined view of both halves is one self-contained HTML page.** (Maintainer.) Not built yet.
+
+**Scripts that change things are to be written in several forms.** (Maintainer.) An Intune detect-and-remediate pair, a script with `-WhatIf` for use without Intune, and whatever other method the community uses (Group Policy is to be looked at). Not built yet; drafts only until tested in a lab.
+
 ## 2026-12-04
 
 **Pack verdict rule: could not run = Investigate; ran and nothing configured = Failed.** (Maintainer; replaces two earlier answers of the same evening, "a missing replacement ends as Investigate" and "skip the test without the permission".) A test that cannot run because a permission is missing or something went wrong ends as Investigate with the reason: it says nothing about the tenant. A test that ran and found nothing configured fails. Built as one helper, `Add-CmMigrationCouldNotRun`, called from every test's catch. *Assigned* means any include assignment (All users, All devices or a group); an exclusion alone does not count. Tests that run an existing Maester test show Maester's verdict when it ran. Still open: how tests that found devices with a problem should end (Investigate today), and how count rows report (deferred until a report from a real tenant has been seen). Whether the same rule should replace `Skipped` and `Error` in the on-premises module has not been asked.
@@ -78,5 +88,5 @@ The toolkit follows `sp_Blitz` and Maester. Refusing to start loses every check 
 | Priority rule | See above | `$script:SctCheckTable` |
 | Site server disk limits | Warning below 20% free, Fail below 10% (maintainer, 2026-12-04) | `Test-SctSiteServerDisk -WarnPercent -FailPercent` |
 | Incremental collections | Warning above 125, Fail above 200 (maintainer, 2026-12-04) | `Test-SctIncrementalCollection -MaxIncremental -FailIncremental` |
-| Status words | Pass, Warning, Fail, Info, Error, Skipped | `New-SctResult` |
+| Status words | Pass, Warning, Fail, Info, Investigate, Skipped (maintainer, 2026-12-05) | `New-SctResult` |
 | One module file | `SccmToolkit.psm1` holds everything | May need splitting into one file per check as it grows |
