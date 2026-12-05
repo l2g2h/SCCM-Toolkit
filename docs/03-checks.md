@@ -45,6 +45,8 @@ How to read an entry:
 | SCT.REPL.010 | Packages to replace | Content to replace | High | Documented | `Test-SctPackage` |
 | SCT.REPL.012 | Deployments by type | Content to replace | Medium | Documented | `Test-SctDeployment` |
 | SCT.OPS.005 | Content is distributed without errors | Site operations | Medium | Documented | `Test-SctContentDistribution` |
+| SCT.SRV.001 | Site server disks have free space | Site server | Medium | Documented | `Test-SctSiteServerDisk` |
+| SCT.SRV.002 | Local administrators of the site server | Site server | Medium | Documented | `Test-SctSiteServerAdministrator` |
 
 ## SCT.SITE.001 Site version is in support
 
@@ -418,3 +420,28 @@ Reports distribution point groups that have content in an error state.
 - **Why**: content that failed to reach its distribution points means installs fail in those locations, which shows up during a migration as "the app works here but not there".
 - **Note**: NOT VERIFIED: that these counters match Monitoring > Distribution Status > Distribution Point Group Status in the console.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_dpgroupinfo-server-wmi-class
+
+## SCT.SRV.001 Site server disks have free space
+
+`Test-SctSiteServerDisk` | Area: Site server | Priority: Medium | Data source: Documented | Requires: ServerWmi | Verified on a live site: No
+
+Reports fixed disks on the site server that are low on free space.
+
+- **Reads**: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
+- **Decides**: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+- **Why**: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
+- **Settings you can change**: `-WarnPercent` (default 15) and `-FailPercent` (default 5). Both are this toolkit's conventions, not Microsoft limits.
+- **Note**: Covers only the server named in -SiteServer, not every site system.
+- **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk
+
+## SCT.SRV.002 Local administrators of the site server
+
+`Test-SctSiteServerAdministrator` | Area: Site server | Priority: Medium | Data source: Documented | Requires: ServerWmi | Verified on a live site: No
+
+Lists the members of the local Administrators group on the site server.
+
+- **Reads**: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
+- **Decides**: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+- **Why**: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. Idea from Misconfiguration Manager; no code copied.
+- **Note**: Members of nested groups are not expanded. Data holds account names; keep results out of public places.
+- **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser

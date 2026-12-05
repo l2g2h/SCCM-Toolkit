@@ -10,6 +10,8 @@
 | Access | A Configuration Manager administrative user that can read the site. The intent is that the built-in **Read-only Analyst** role is enough. This is **not yet confirmed**; if a check returns `Error` with an access message, note which one and try a broader role. |
 | Pester 5 | Only if you want the run shown as Pester tests. Optional. |
 
+Two checks (`SCT.SRV.001`, `SCT.SRV.002`) also read Windows on the site server (disks, local Administrators group). Run on the server itself, any account can; from another machine that needs local administrator rights on the server. Without it the run **warns at the start, names the checks it will skip, carries on**, and those checks come back as `Skipped` with the reason. `Get-SctCheck` shows what each check requires.
+
 The module makes no changes. It sends `SELECT` queries only.
 
 ## Get it
@@ -134,6 +136,7 @@ Every check returns one object with these properties:
 | `Warning` | Needs a decision or cleanup before or during the migration | Read the summary; plan it |
 | `Fail` | Broken or out of support right now | Fix before relying on the site |
 | `Info` | A count or a fact, with no judgement (how many applications, which discovery methods are on) | Use it for sizing and planning |
+| `Skipped` | The check was not run because the account lacks the access it needs (the word Pester and Maester use). The summary gives the reason | Not a finding. Run on the site server, or with local administrator rights there, to include it |
 | `Error` | The check could not read what it needs: no access, the data is missing, or this site's layout differs from what the check expects | Not a finding about the site. Note the message; it usually means access, or a check that needs correcting |
 
 ### What the priority words mean
