@@ -2,7 +2,9 @@
 
 Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
 
-Status: first trial. Twenty-four checks. Unit tested with made-up data; not yet run against a live site.
+Status: first trial. Thirty-three checks. Unit tested with made-up data; not yet run against a live site.
+
+**Microsoft 365 half:** a Maester pack in [maester-pack/configmgr-migration](maester-pack/configmgr-migration/README.md) reads what Intune and Microsoft Entra ID see of the same devices (six tests so far; run with `.\Invoke-CmMigrationPack.ps1`).
 
 **Documentation:** start at [docs/README.md](docs/README.md). It covers what this is and why, how to run it and read the output, every check, how to maintain and extend it, the design decisions, the licence rules, and what is and is not verified. Every command also has built-in help: `Get-Help Invoke-SctAssessment -Full`.
 
@@ -36,6 +38,15 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 | SCT.OPS.002 | Site system roles are healthy | Site system status |
 | SCT.OPS.003 | Software update synchronization succeeds | Synchronization status |
 | SCT.OPS.004 | Boundaries belong to a boundary group | Boundaries |
+| SCT.BG.001 | Boundary groups have boundaries and site systems | SMS_BoundaryGroup |
+| SCT.COLL.001 | Incrementally updated collections are within the limit | SMS_Collection |
+| SCT.COLL.002 | Collections that carry variables | SMS_Collection |
+| SCT.SUP.002 | Automatic deployment rules | SMS_AutoDeployment |
+| SCT.REPL.010 | Packages to replace | SMS_Package |
+| SCT.REPL.012 | Deployments by type | SMS_DeploymentSummary |
+| SCT.OPS.005 | Content is distributed without errors | SMS_DPGroupInfo |
+| SCT.SRV.001 | Site server disks have free space | Windows on the site server (skipped without access) |
+| SCT.SRV.002 | Local administrators of the site server | Windows on the site server (skipped without access) |
 
 ## Requirements
 
@@ -45,6 +56,14 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 - Pester 5 only if you want the Pester run. The checks themselves need nothing installed.
 
 ## Run it
+
+One command, on the site server; results go to `.\Output\<time stamp>\`:
+
+```powershell
+.\Invoke-SccmAssessment.ps1
+```
+
+Or by hand:
 
 ```powershell
 Import-Module .\src\SccmToolkit\SccmToolkit.psd1
@@ -71,7 +90,7 @@ Saved runs and the HTML page hold server names and site codes. Keep them out of 
 
 ## Result row
 
-`Id`, `Name`, `Area`, `Priority` (High, Medium, Low), `Status` (Pass, Warning, Fail, Info, Error), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `DataSource` (Documented or Undocumented), `Data`, `CheckedAt`.
+`Id`, `Name`, `Area`, `Priority` (High, Medium, Low), `Status` (Pass, Warning, Fail, Info, Error, Skipped), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `DataSource` (Documented or Undocumented), `Verified` and `VerifiedOn` (confirmed on a live site; none are yet), `Data`, `CheckedAt`.
 
 `Get-SctCheck` lists every check with its priority. A check marked `Undocumented` reads site settings that Microsoft does not document; treat its result as unconfirmed until it has been compared with the console on a live site.
 

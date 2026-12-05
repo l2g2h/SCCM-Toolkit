@@ -38,6 +38,15 @@ How to read an entry:
 | SCT.SEC.002 | Boot images have command support off | Security | Medium | Documented | `Test-SctBootImageCommandSupport` |
 | SCT.SEC.003 | Administrative users | Security | Medium | Documented | `Test-SctAdministrator` |
 | SCT.SEC.004 | Forests managed by the hierarchy | Security | Medium | Undocumented | `Test-SctForest` |
+| SCT.BG.001 | Boundary groups have boundaries and site systems | Site operations | Low | Documented | `Test-SctBoundaryGroup` |
+| SCT.COLL.001 | Incrementally updated collections are within the limit | Site operations | Low | Documented | `Test-SctIncrementalCollection` |
+| SCT.COLL.002 | Collections that carry variables | Security | Medium | Documented | `Test-SctCollectionVariable` |
+| SCT.SUP.002 | Automatic deployment rules | Software updates | Medium | Documented | `Test-SctAutoDeploymentRule` |
+| SCT.REPL.010 | Packages to replace | Content to replace | High | Documented | `Test-SctPackage` |
+| SCT.REPL.012 | Deployments by type | Content to replace | Medium | Documented | `Test-SctDeployment` |
+| SCT.OPS.005 | Content is distributed without errors | Site operations | Medium | Documented | `Test-SctContentDistribution` |
+| SCT.SRV.001 | Site server disks have free space | Site server | Medium | Documented | `Test-SctSiteServerDisk` |
+| SCT.SRV.002 | Local administrators of the site server | Site server | Medium | Documented | `Test-SctSiteServerAdministrator` |
 
 ## SCT.SITE.001 Site version is in support
 
@@ -326,3 +335,113 @@ Counts the Active Directory forests the hierarchy knows about.
 - **Why**: one hierarchy that manages several forests or security tiers links their security: whoever controls the site controls devices in all of them. Idea from Misconfiguration Manager; no code copied.
 - **Note**: NOT VERIFIED: class and property name.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/communications-between-endpoints
+
+## SCT.BG.001 Boundary groups have boundaries and site systems
+
+`Test-SctBoundaryGroup` | Area: Site operations | Priority: Low | Data source: Documented | Verified on a live site: No
+
+Reports boundary groups that have no boundaries or no site systems.
+
+- **Reads**: SMS_BoundaryGroup (Name, MemberCount, SiteSystemCount).
+- **Decides**: Warning when any boundary group has no boundaries or no site systems. Pass otherwise. Info when the site has no boundary groups.
+- **Why**: a boundary group with no site systems gives its clients nowhere to get content or policy from, and one with no boundaries does nothing. Both are leftovers worth cleaning up before the boundaries are used to plan a migration by location.
+- **Note**: Group names are not returned in Data, only counts.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_boundarygroup-server-wmi-class
+
+## SCT.COLL.001 Incrementally updated collections are within the limit
+
+`Test-SctIncrementalCollection` | Area: Site operations | Priority: Low | Data source: Documented | Verified on a live site: No
+
+Counts collections that use incremental updates and compares the count with Microsoft's guidance.
+
+- **Reads**: SMS_Collection (RefreshType). Microsoft documents the values 1 = manual, 2 = periodic, 4 = constant (incremental) update; 6 is periodic and incremental together.
+- **Decides**: Fail when more than -FailIncremental collections update incrementally. Warning when more than -MaxIncremental do. Pass otherwise. Info when no refresh type is returned (see the note).
+- **Why**: Microsoft's best-practice page says to keep incrementally updated collections to about 200, because more can delay collection evaluation. Slow evaluation makes pilot and migration collections lag behind reality.
+- **Settings you can change**: `-MaxIncremental` (default 125, warning) and `-FailIncremental` (default 200, the number in Microsoft's best-practice guidance).
+- **Note**: NOT VERIFIED: Microsoft marks RefreshType as a lazy property, so a query may return it empty. The check then reports Info instead of a wrong count.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates
+
+## SCT.COLL.002 Collections that carry variables
+
+`Test-SctCollectionVariable` | Area: Security | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts collections that have collection variables defined.
+
+- **Reads**: SMS_Collection (CollectionVariablesCount). Only the count per collection is read; variable names and values are not.
+- **Decides**: Warning when any collection has variables, with the number of collections and variables. Pass when none has.
+- **Why**: collection variables are handed to task sequences and often hold passwords or keys. Misconfiguration Manager lists them as a place credentials are recovered from. They need reviewing, and removing when the site is decommissioned. Idea from Misconfiguration Manager; no code copied.
+- **Note**: The check cannot tell whether a variable holds a secret. It only tells you where to look: the collection properties, Collection Variables tab.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/core/clients/collections/sms_collection-server-wmi-class
+
+## SCT.SUP.002 Automatic deployment rules
+
+`Test-SctAutoDeploymentRule` | Area: Software updates | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts automatic deployment rules and reports enabled rules whose last run failed.
+
+- **Reads**: SMS_AutoDeployment (AutoDeploymentEnabled, LastErrorCode, IsServicingPlan).
+- **Decides**: Warning when an enabled rule has a last error code other than 0. Info otherwise, with the counts. Info when there are no rules.
+- **Why**: automatic deployment rules are how the site patches devices. Each enabled rule is something Intune update rings or Windows Autopatch has to take over, and a failing rule means devices may already be behind.
+- **Note**: A last error code stays until the next successful run; a rule that failed once long ago and has not run since still counts.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/sum/sms_autodeployment-server-wmi-class
+
+## SCT.REPL.010 Packages to replace
+
+`Test-SctPackage` | Area: Content to replace | Priority: High | Data source: Documented | Verified on a live site: No
+
+Counts classic software distribution packages.
+
+- **Reads**: SMS_Package where PackageType = 0 (regular software distribution packages; other types are drivers, images and so on).
+- **Decides**: always Info, with the count.
+- **Why**: classic packages and programs have no Intune equivalent. Each one still in use has to become a Win32 app or a script. This count sits beside the application count as the size of the repackaging job.
+- **Note**: NOT VERIFIED: that PackageType 0 excludes everything except classic packages. Whether a package is still deployed is not checked here.
+- **Microsoft source**: https://learn.microsoft.com/intune/app-management/deployment/win32
+
+## SCT.REPL.012 Deployments by type
+
+`Test-SctDeployment` | Area: Content to replace | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Counts the deployments the site is running, by type.
+
+- **Reads**: SMS_DeploymentSummary (FeatureType). Types counted: 1 application, 2 program (classic package), 5 software update, 6 configuration baseline, 7 task sequence; anything else is "other".
+- **Decides**: always Info, with the count per type.
+- **Why**: a deployment is something the site is actively doing to devices. The counts show what is really in use, as opposed to what merely exists, and so what stops when the client is removed.
+- **Note**: NOT VERIFIED: the meaning of each FeatureType number, which is from general product knowledge.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system
+
+## SCT.OPS.005 Content is distributed without errors
+
+`Test-SctContentDistribution` | Area: Site operations | Priority: Medium | Data source: Documented | Verified on a live site: No
+
+Reports distribution point groups that have content in an error state.
+
+- **Reads**: SMS_DPGroupInfo (NumberErrors, NumberInProgress, NumberSuccess) for each distribution point group.
+- **Decides**: Warning when any group reports errors. Pass otherwise. Info when the site has no distribution point groups (content sent to single distribution points is not covered).
+- **Why**: content that failed to reach its distribution points means installs fail in those locations, which shows up during a migration as "the app works here but not there".
+- **Note**: NOT VERIFIED: that these counters match Monitoring > Distribution Status > Distribution Point Group Status in the console.
+- **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_dpgroupinfo-server-wmi-class
+
+## SCT.SRV.001 Site server disks have free space
+
+`Test-SctSiteServerDisk` | Area: Site server | Priority: Medium | Data source: Documented | Requires: ServerWmi | Verified on a live site: No
+
+Reports fixed disks on the site server that are low on free space.
+
+- **Reads**: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
+- **Decides**: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+- **Why**: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
+- **Settings you can change**: `-WarnPercent` (default 20) and `-FailPercent` (default 10). Both are this toolkit's defaults, not Microsoft limits.
+- **Note**: Covers only the server named in -SiteServer, not every site system.
+- **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk
+
+## SCT.SRV.002 Local administrators of the site server
+
+`Test-SctSiteServerAdministrator` | Area: Site server | Priority: Medium | Data source: Documented | Requires: ServerWmi | Verified on a live site: No
+
+Lists the members of the local Administrators group on the site server.
+
+- **Reads**: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
+- **Decides**: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+- **Why**: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. Idea from Misconfiguration Manager; no code copied.
+- **Note**: Members of nested groups are not expanded. Data holds account names; keep results out of public places.
+- **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser

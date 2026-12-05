@@ -35,7 +35,7 @@ The owner of the GitHub account that hosts it (https://github.com/l2g2h/SCCM-Too
 
 ## When
 
-- Started 2026-12-04. The first eight pull requests (24 checks, results output, tests on two PowerShell editions) were merged the same day.
+- Started 2026-12-04. The first eight pull requests (24 checks, results output, tests on two PowerShell editions) were merged the same day; documentation, a run script and seven more checks followed.
 - As of that date **nothing has been run against a live site**. The checks are unit tested with made-up data only. [07-status-and-roadmap.md](07-status-and-roadmap.md) is the honest list of what is and is not proven.
 
 ## Where
