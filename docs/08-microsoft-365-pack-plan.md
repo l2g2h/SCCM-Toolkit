@@ -1,6 +1,8 @@
 # Plan: the Microsoft 365 side (a Maester pack)
 
-Status: **plan only, nothing built.** Written 2026-12-04 so the research is not lost. Every Graph detail below is from general knowledge of Microsoft Graph and must be confirmed on Microsoft Learn before a row is built.
+Status (2026-12-04): **the pack exists with its first six tests** (groups B and C below), in [maester-pack/configmgr-migration](../maester-pack/configmgr-migration/README.md), run with `Invoke-CmMigrationPack.ps1`. Nothing has been run against a tenant. Groups A and D are still a plan; their Graph details are from general knowledge and must be confirmed on Microsoft Learn before a row is built.
+
+Decided for the pack: it lives in this repository; **one pack with one code, `CMMIG`, and themes as number ranges** (1xxx enrollment, 2xxx co-management, 3xxx join state, 4xxx replacement coverage); limits of 21 days without an Intune sync and 90 days without an Entra sign-in.
 
 ## Why a second piece
 
@@ -46,7 +48,9 @@ Twenty-three candidates. "Wrap" = a thin wrapper around the named Maester test. 
 | 4 | The device limit per user does not block enrollment | New | Device enrollment configurations (limit) |
 | 5 | An Enrollment Status Page is configured for Windows | New | Device enrollment configurations (Windows 10 Enrollment Status Page) |
 
-### B. Co-management as Intune sees it
+### B. Co-management as Intune sees it (built: MP.CMMIG.2001 to 2004; row 9 not yet)
+
+For rows 6 to 8 and 10 the Graph properties were confirmed on Microsoft Learn on 2026-12-04 (`configurationManagerClientEnabledFeatures` with its six workloads, `configurationManagerClientHealthState` and its six states).
 
 | # | Row | Kind | Would read |
 |---|---|---|---|
@@ -58,7 +62,7 @@ Twenty-three candidates. "Wrap" = a thin wrapper around the named Maester test. 
 
 Row 7 pairs with on-premises check SCT.COMGMT.002: the site says which workloads are *switched*; Intune says which workloads each device has *actually picked up*.
 
-### C. Join state (the AD DS question)
+### C. Join state (the AD DS question) (built: MP.CMMIG.3001, 3002)
 
 | # | Row | Kind | Would read |
 |---|---|---|---|
@@ -89,10 +93,10 @@ Rows 16, 18 and 22 are the cloud counterparts of software update points and auto
 
 Both halves write a results file (`results.json` here, Maester's results JSON there). A small script could read both and print the pairs side by side (site says / Intune says) for workloads, join state, apps and updates. Not planned in detail yet.
 
-## Decisions needed before building
+## Decisions
 
-1. **Where the pack lives.** Its own repository (as the maintainer's other pack does) or a subfolder of this one.
-2. **The pack's code and name.** For example code `CMCUT`, name `configmgr-cutover`; Ids would be `MP.CMCUT.1001` and so on.
-3. **Which group first.** B and C need only read access to devices and give the most migration insight; A and D touch more of Intune.
-4. **Permissions.** The rows above should need only read permissions (managed devices, device management configuration, service configuration, apps, and directory devices). The exact Graph permission names are to be confirmed, and whether Maester's standard sign-in already requests them.
+1. **Where the pack lives.** Decided: a subfolder of this repository.
+2. **The pack's code and name.** Decided: code `CMMIG`, Id `l2g2h.configmgr-migration`, themes as number ranges.
+3. **Which group first.** Decided: B and C (built).
+4. **Permissions.** For groups A and D, still open: The rows above should need only read permissions (managed devices, device management configuration, service configuration, apps, and directory devices). The exact Graph permission names are to be confirmed, and whether Maester's standard sign-in already requests them.
 5. **A test tenant.** The lab kit used for the on-premises side has no tenant, so pack rows can be unit tested but not proven until a tenant with Intune is available.

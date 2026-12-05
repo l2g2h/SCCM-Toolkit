@@ -1,0 +1,36 @@
+{
+  "$schema": "https://maester.dev/schemas/maester-pack-1.0.json",
+  "Id": "l2g2h.configmgr-migration",
+  "Guid": "b64c2ed7-02e9-4cfc-bdca-cdec37f127ad",
+  "Name": "Configuration Manager to Intune migration readiness",
+  "Description": "The Microsoft 365 side of a move from Configuration Manager to co-management or to Intune only: what Intune and Microsoft Entra ID see of the devices. Companion to the on-premises SccmToolkit module in the same repository.",
+  "Version": "0.1.0",
+  "Publisher": "l2g2h",
+  "License": "MIT",
+  "RequiresMaester": ">=3.0",
+  "Code": "CMMIG",
+  "Suites": [
+    "tests"
+  ],
+  "Helpers": [
+    "helpers"
+  ],
+  "Uses": {
+    "Services": [
+      "Graph"
+    ],
+    "GraphScopes": [
+      "DeviceManagementManagedDevices.Read.All",
+      "Device.Read.All"
+    ],
+    "TenantWrites": [],
+    "Network": [],
+    "Modules": []
+  },
+  "Categories": [
+    "Microsoft 365",
+    "Intune",
+    "Configuration Manager",
+    "Co-management"
+  ]
+}

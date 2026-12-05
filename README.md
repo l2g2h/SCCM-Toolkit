@@ -4,6 +4,8 @@ Read-only assessment checks for a Microsoft Configuration Manager site, for proj
 
 Status: first trial. Thirty-three checks. Unit tested with made-up data; not yet run against a live site.
 
+**Microsoft 365 half:** a Maester pack in [maester-pack/configmgr-migration](maester-pack/configmgr-migration/README.md) reads what Intune and Microsoft Entra ID see of the same devices (six tests so far; run with `.\Invoke-CmMigrationPack.ps1`).
+
 **Documentation:** start at [docs/README.md](docs/README.md). It covers what this is and why, how to run it and read the output, every check, how to maintain and extend it, the design decisions, the licence rules, and what is and is not verified. Every command also has built-in help: `Get-Help Invoke-SctAssessment -Full`.
 
 ## What it does
