@@ -56,6 +56,17 @@ $container = New-PesterContainer -Path .\checks\Site.Assessment.Tests.ps1 -Data 
 Invoke-Pester -Container $container -Output Detailed
 ```
 
+## Keep, report and compare a run
+
+```powershell
+$results = Invoke-SctAssessment -SiteServer cm01.contoso.com
+$results | Export-SctResult -Path .\run-1.json
+$results | Export-SctHtmlReport -Path .\assessment.html -Title 'Assessment'
+Compare-SctResult -Reference (Import-SctResult .\run-1.json) -Difference (Import-SctResult .\run-2.json)
+```
+
+Saved runs and the HTML page hold server names and site codes. Keep them out of public places.
+
 ## Result row
 
 `Id`, `Name`, `Area`, `Priority` (High, Medium, Low), `Status` (Pass, Warning, Fail, Info, Error), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `DataSource` (Documented or Undocumented), `Data`, `CheckedAt`.

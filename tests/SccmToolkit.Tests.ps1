@@ -503,3 +503,45 @@ Describe 'Test-SctBoundaryWithoutGroup' {
         $r.Data.WithoutGroup | Should -Be 1
     }
 }
+
+Describe 'Saving, reporting and comparing results' {
+    BeforeAll {
+        function New-TestRow {
+            param($Id, $Status, $Summary = 'Summary text', $Priority = 'High', $DataSource = 'Documented')
+            [pscustomobject]@{
+                Id = $Id; Name = "Check $Id"; Area = 'Site'; Priority = $Priority; Status = $Status; Summary = $Summary
+                SiteCode = 'CON'; Source = 'https://learn.microsoft.com/intune/configmgr/'; DataSource = $DataSource
+                Data = [pscustomobject]@{ Count = 2; Servers = @('CM01.contoso.com', 'CM02.contoso.com') }; CheckedAt = (Get-Date)
+            }
+        }
+    }
+    It 'saves results and reads them back' {
+        $file = Join-Path $TestDrive 'run.json'
+        @((New-TestRow 'SCT.A.001' 'Pass'), (New-TestRow 'SCT.A.002' 'Warning')) | Export-SctResult -Path $file | Out-Null
+        $back = @(Import-SctResult -Path $file)
+        $back.Count | Should -Be 2
+        $back[1].Status | Should -Be 'Warning'
+        @($back[0].Data.Servers).Count | Should -Be 2
+    }
+    It 'compares two runs' {
+        $first = @((New-TestRow 'SCT.A.001' 'Warning'), (New-TestRow 'SCT.A.002' 'Pass'), (New-TestRow 'SCT.A.003' 'Info'))
+        $second = @((New-TestRow 'SCT.A.001' 'Pass'), (New-TestRow 'SCT.A.002' 'Pass'), (New-TestRow 'SCT.A.004' 'Fail'))
+        $diff = @(Compare-SctResult -Reference $first -Difference $second)
+        ($diff | Where-Object Id -eq 'SCT.A.001').Change | Should -Be 'Changed'
+        ($diff | Where-Object Id -eq 'SCT.A.001').StatusBefore | Should -Be 'Warning'
+        ($diff | Where-Object Id -eq 'SCT.A.002').Change | Should -Be 'Unchanged'
+        ($diff | Where-Object Id -eq 'SCT.A.003').Change | Should -Be 'Removed'
+        ($diff | Where-Object Id -eq 'SCT.A.004').Change | Should -Be 'Added'
+    }
+    It 'writes an HTML page with findings first and text encoded' {
+        $file = Join-Path $TestDrive 'report.html'
+        @((New-TestRow 'SCT.A.001' 'Pass'), (New-TestRow 'SCT.A.002' 'Fail' 'Value <b>5</b> & more' 'High' 'Undocumented')) |
+            Export-SctHtmlReport -Path $file -Title 'Contoso assessment' | Out-Null
+        $html = [System.IO.File]::ReadAllText($file)
+        $html | Should -Match 'Contoso assessment'
+        $html | Should -Match '&lt;b&gt;5&lt;/b&gt; &amp; more'
+        $html | Should -Not -Match '<b>5</b>'
+        $html | Should -Match 'unconfirmed data source'
+        $html.IndexOf('SCT.A.002') | Should -BeLessThan $html.IndexOf('SCT.A.001')
+    }
+}
