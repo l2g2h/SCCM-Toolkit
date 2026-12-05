@@ -90,6 +90,8 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.REPL.010'; Command = 'Test-SctPackage'; Priority = 'High'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.012'; Command = 'Test-SctDeployment'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.OPS.005'; Command = 'Test-SctContentDistribution'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SRV.001'; Command = 'Test-SctSiteServerDisk'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SRV.002'; Command = 'Test-SctSiteServerAdministrator'; Priority = 'Medium'; DataSource = 'Documented' }
 )
 
 # Checks that have been compared with the console on a live site, and the Configuration Manager version of
@@ -99,6 +101,18 @@ $script:SctCheckTable = @(
 # To mark a check verified, add a line such as:   'SCT.SITE.001' = '2509'
 # and remove its line from docs/07-status-and-roadmap.md in the same pull request.
 $script:SctVerifiedTable = @{
+}
+
+# What each check needs beyond reading the SMS Provider. A check that is not listed needs only the provider.
+#   ServerWmi = read access to Windows management data (namespace root\cimv2) on the site server. Run on the
+#               server itself, any account can read it; from another machine it needs local administrator
+#               rights on the server (that is how Windows guards remote WMI).
+# Invoke-SctAssessment tests each kind of access ONCE, warns which checks will be skipped, and carries on.
+# The word "Skipped" is the one Pester and Maester use, so both halves of a migration report read alike.
+# Name and Area are repeated here so that a skipped row carries the check's real name without running it.
+$script:SctRequiresTable = @{
+    'SCT.SRV.001' = @{ Access = 'ServerWmi'; Name = 'Site server disks have free space'; Area = 'Site server' }
+    'SCT.SRV.002' = @{ Access = 'ServerWmi'; Name = 'Local administrators of the site server'; Area = 'Site server' }
 }
 
 function Get-SctCimData {
@@ -162,6 +176,7 @@ function New-SctResult {
 
     Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
     out of support now. Info = a count or a fact, no judgement. Error = the check could not read what it needs.
+    Skipped = the check was not run because the account lacks the access it needs; the summary gives the reason.
 
     Internal: not exported.
     .PARAMETER Id
@@ -186,7 +201,7 @@ function New-SctResult {
         [Parameter(Mandatory = $true)][string] $Id,
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Area,
-        [Parameter(Mandatory = $true)][ValidateSet('Pass', 'Warning', 'Fail', 'Info', 'Error')][string] $Status,
+        [Parameter(Mandatory = $true)][ValidateSet('Pass', 'Warning', 'Fail', 'Info', 'Error', 'Skipped')][string] $Status,
         [Parameter(Mandatory = $true)][string] $Summary,
         [string] $SiteCode,
         [string] $Source,
@@ -1980,6 +1995,171 @@ function Test-SctContentDistribution {
         -Summary "None of the $($rows.Count) distribution point groups reports content errors. $inProgress still in progress."
 }
 
+function Test-SctAccess {
+    <#
+    .SYNOPSIS
+    Tests, once, what the current account can read beyond the SMS Provider.
+    .DESCRIPTION
+    Some checks need more than a Configuration Manager role: they read Windows itself on the site server.
+    This function tries one harmless read of each kind and reports what worked, so the run can warn up front
+    and skip the checks that cannot work, instead of failing one by one or stopping.
+
+    Returns one object: SiteServer, ServerWmi (true or false) and ServerWmiReason (the error text when false).
+    How other tools handle this was looked at first; see "what to do when a check lacks access" in
+    docs/05-decisions.md.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost.
+    .PARAMETER CimSession
+    An existing CIM session to that server.
+    .EXAMPLE
+    Test-SctAccess -SiteServer cm01.contoso.com
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $serverWmi = $true; $reason = $null
+    try {
+        # The smallest possible read of Windows management data. If this is refused, every ServerWmi check is.
+        [void]@(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession `
+                -Query 'SELECT Caption FROM Win32_OperatingSystem')
+    }
+    catch {
+        $serverWmi = $false; $reason = $_.Exception.Message
+    }
+    [pscustomobject]@{ SiteServer = $SiteServer; ServerWmi = $serverWmi; ServerWmiReason = $reason }
+}
+
+function Test-SctSiteServerDisk {
+    <#
+    .SYNOPSIS
+    Reports fixed disks on the site server that are low on free space.
+    .DESCRIPTION
+    Check SCT.SRV.001. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    READS: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
+    DECIDES: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+    WHY: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER WarnPercent
+    Free space below this is a Warning. Default 15: this toolkit's convention, not a Microsoft limit.
+    .PARAMETER FailPercent
+    Free space below this is a Fail. Default 5: this toolkit's convention.
+    .EXAMPLE
+    Test-SctSiteServerDisk -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    Covers only the server named in -SiteServer, not every site system. Drive letters are returned in Data.
+    .LINK
+    https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [double] $WarnPercent = 15,
+        [double] $FailPercent = 5
+    )
+    $id = 'SCT.SRV.001'; $name = 'Site server disks have free space'; $area = 'Site server'
+    $source = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk'
+    try {
+        $disks = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession `
+                -Query 'SELECT DeviceID, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType = 3')
+    }
+    catch {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
+            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+    }
+    $data = @(foreach ($disk in $disks) {
+            if ([double]$disk.Size -le 0) { continue }   # a disk with no size (empty card reader) says nothing
+            [pscustomobject]@{
+                Drive       = [string]$disk.DeviceID
+                SizeGB      = [math]::Round([double]$disk.Size / 1GB, 1)
+                FreeGB      = [math]::Round([double]$disk.FreeSpace / 1GB, 1)
+                FreePercent = [math]::Round(100 * [double]$disk.FreeSpace / [double]$disk.Size, 1)
+            }
+        })
+    if ($data.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary 'No fixed disks were returned for the site server.'
+    }
+    $lowest = $data | Sort-Object FreePercent | Select-Object -First 1
+    $failing = @($data | Where-Object { $_.FreePercent -lt $FailPercent }).Count
+    $warning = @($data | Where-Object { $_.FreePercent -lt $WarnPercent }).Count
+    if ($failing -gt 0) { $status = 'Fail' } elseif ($warning -gt 0) { $status = 'Warning' } else { $status = 'Pass' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($data.Count) fixed disks. Least free: $($lowest.Drive) with $($lowest.FreePercent)% ($($lowest.FreeGB) GB). Limits: warning below $WarnPercent%, fail below $FailPercent%."
+}
+
+function Test-SctSiteServerAdministrator {
+    <#
+    .SYNOPSIS
+    Lists the members of the local Administrators group on the site server.
+    .DESCRIPTION
+    Check SCT.SRV.002. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    READS: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
+    DECIDES: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+    WHY: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. The list is what has to be reviewed. Idea from Misconfiguration Manager; no code copied.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctSiteServerAdministrator -SiteCode CON).Data.Members
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    Members of nested groups are not expanded: a domain group counts as one member.
+    Data holds account names. Keep results out of public places.
+    NOT VERIFIED: how long Win32_GroupUser takes on a server in a very large domain.
+    .LINK
+    https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SRV.002'; $name = 'Local administrators of the site server'; $area = 'Site server'
+    $source = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser'
+    try {
+        $group = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession `
+                -Query "SELECT Domain, Name FROM Win32_Group WHERE SID = 'S-1-5-32-544' AND LocalAccount = TRUE") | Select-Object -First 1
+        if (-not $group) {
+            return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+                -Summary 'The built-in Administrators group was not returned for the site server.'
+        }
+        # Win32_GroupUser links a group to its members. The group is named by its own key, quoted inside the query.
+        $query = 'SELECT PartComponent FROM Win32_GroupUser WHERE GroupComponent="Win32_Group.Domain=''{0}'',Name=''{1}''"' -f $group.Domain, $group.Name
+        $links = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession -Query $query)
+    }
+    catch {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
+            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+    }
+    # A member comes back as an object reference; its Domain and Name are properties of that reference.
+    $members = @(foreach ($link in $links) {
+            $part = $link.PartComponent
+            if ($null -eq $part) { continue }
+            $domain = [string](Get-SctRowValue -Row $part -Name 'Domain'); $account = [string](Get-SctRowValue -Row $part -Name 'Name')
+            if ($account) { ('{0}\{1}' -f $domain, $account).TrimStart('\') } else { [string]$part }
+        }) | Sort-Object -Unique
+    $members = @($members)
+    $data = [pscustomobject]@{ Count = $members.Count; Members = $members }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($members.Count) members in the local Administrators group of the site server. Each one can take over the site; review the list."
+}
+
 function Invoke-SctAssessment {
     <#
     .SYNOPSIS
@@ -1988,6 +2168,10 @@ function Invoke-SctAssessment {
     The main command. Finds the site code if you do not give one, then runs each row of the check table in
     order. A check that throws (no access, class missing, server unreachable) does not stop the run: it becomes
     a row with Status Error and the message in Summary.
+
+    A few checks need more than the SMS Provider (see Get-SctCheck, column Requires). Their access is tested
+    once at the start. If it is missing, a warning names the checks that will be skipped and why, the run
+    carries on, and each of those checks returns a row with Status Skipped and the reason.
 
     Read-only: the module only sends SELECT queries to the SMS Provider. It needs a Configuration Manager role
     that can read the site (Read-only Analyst is the intent; the lowest role that works is not yet confirmed).
@@ -2014,7 +2198,24 @@ function Invoke-SctAssessment {
     )
     if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
     $common = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
+    # Test once what the account can read beyond the SMS Provider, and say up front what will be skipped.
+    $access = $null
+    $needing = @($script:SctCheckTable | Where-Object { $script:SctRequiresTable.ContainsKey($_.Id) })
+    if ($needing.Count -gt 0) {
+        $access = Test-SctAccess -SiteServer $SiteServer -CimSession $CimSession
+        if (-not $access.ServerWmi) {
+            $skipIds = @($needing | Where-Object { $script:SctRequiresTable[$_.Id].Access -eq 'ServerWmi' } | ForEach-Object { $_.Id })
+            Write-Warning ("{0} check(s) will be skipped because Windows on '{1}' cannot be read with this account ({2}): {3}. The other checks continue. Run on the server itself, or with local administrator rights there, to include them." -f $skipIds.Count, $SiteServer, $access.ServerWmiReason, ($skipIds -join ', '))
+        }
+    }
     foreach ($check in $script:SctCheckTable) {
+        $need = $null
+        if ($script:SctRequiresTable.ContainsKey($check.Id)) { $need = $script:SctRequiresTable[$check.Id] }
+        if ($access -and $need -and -not $access.($need.Access)) {
+            New-SctResult -Id $check.Id -Name $need.Name -Area $need.Area -Status Skipped -SiteCode $SiteCode `
+                -Summary ("Skipped: this check needs to read Windows on the site server and the account cannot. {0}" -f $access.ServerWmiReason)
+            continue
+        }
         # One failing check must not stop the others: its error becomes an Error row.
         try {
             & $check.Command @common
@@ -2053,8 +2254,9 @@ function Get-SctCheck {
     Lists every check with its priority and whether Microsoft documents its data source.
     .DESCRIPTION
     Returns the check table: Id, Command (the function that runs it), Priority (High, Medium, Low),
-    DataSource (Documented or Undocumented), Verified (has it been confirmed on a live site) and VerifiedOn
-    (the Configuration Manager version it was confirmed on). Use it to see what a run will cover without touching a site.
+    DataSource (Documented or Undocumented), Verified (has it been confirmed on a live site), VerifiedOn
+    (the Configuration Manager version it was confirmed on) and Requires (Provider for most checks; ServerWmi
+    for checks that also read Windows on the site server and are skipped when that is refused). Use it to see what a run will cover without touching a site.
     Priority: High = Microsoft documents it as blocking a cutover, or it is a known attack path. Medium = needs a
     replacement or cleanup decision. Low = context.
     .EXAMPLE
@@ -2072,6 +2274,7 @@ function Get-SctCheck {
             DataSource = $check.DataSource
             Verified   = [bool]$verifiedOn
             VerifiedOn = $verifiedOn
+            Requires   = $(if ($script:SctRequiresTable.ContainsKey($check.Id)) { $script:SctRequiresTable[$check.Id].Access } else { 'Provider' })
         }
     }
 }
@@ -2228,7 +2431,7 @@ function Export-SctHtmlReport {
     process { foreach ($item in @($Result)) { $all.Add($item) } }
     end {
         # Sort order of the page: what needs attention first, then by priority, then by Id.
-        $statusRank = @{ Fail = 0; Warning = 1; Error = 2; Info = 3; Pass = 4 }
+        $statusRank = @{ Fail = 0; Warning = 1; Error = 2; Skipped = 3; Info = 4; Pass = 5 }
         $priorityRank = @{ High = 0; Medium = 1; Low = 2 }
         $sorted = @($all | Sort-Object -Property `
                 @{ Expression = { if ($statusRank.ContainsKey([string]$_.Status)) { $statusRank[[string]$_.Status] } else { 9 } } },
@@ -2241,15 +2444,19 @@ function Export-SctHtmlReport {
         [void]$builder.AppendLine('<!DOCTYPE html>')
         [void]$builder.AppendLine('<html lang="en"><head><meta charset="utf-8">')
         [void]$builder.AppendLine("<title>$(& $encode $Title)</title>")
-        [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem 1rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Error{color:#5c2e91;font-weight:600}.Pass{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}</style>')
+        [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem 1rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Error{color:#5c2e91;font-weight:600}.Skipped{color:#005a9e;font-weight:600}.Pass{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}</style>')
         [void]$builder.AppendLine('</head><body>')
         [void]$builder.AppendLine("<h1>$(& $encode $Title)</h1>")
         [void]$builder.AppendLine('<p class="tiles">')
-        foreach ($status in @('Fail', 'Warning', 'Error', 'Info', 'Pass')) {
+        foreach ($status in @('Fail', 'Warning', 'Error', 'Skipped', 'Info', 'Pass')) {
             $count = @($all | Where-Object { [string]$_.Status -eq $status }).Count
             [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>")
         }
         [void]$builder.AppendLine('</p>')
+        $skipped = @($all | Where-Object { [string]$_.Status -eq 'Skipped' }).Count
+        if ($skipped -gt 0) {
+            [void]$builder.AppendLine("<p class=`"note`"><strong>$skipped check(s) were skipped because the account lacked the access they need.</strong> Their rows say why. The site was not judged on those points.</p>")
+        }
         # Say plainly how much of the page rests on checks nobody has confirmed on a real site yet.
         $unverified = @($all | Where-Object { -not (Get-SctRowValue -Row $_ -Name 'Verified') }).Count
         if ($unverified -gt 0) {
@@ -2287,5 +2494,6 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctTaskSequence, Test-SctCoMgmtWorkload, Test-SctCoManagedDevice, Test-SctDeviceJoinState,
     Test-SctCloudManagementGateway, Test-SctPxePassword, Test-SctBootImageCommandSupport, Test-SctAdministrator,
     Test-SctForest, Test-SctComponentStatus, Test-SctSiteSystemStatus, Test-SctUpdateSync, Test-SctBoundaryWithoutGroup,
+    Test-SctAccess, Test-SctSiteServerDisk, Test-SctSiteServerAdministrator,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
     Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport

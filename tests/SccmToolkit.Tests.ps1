@@ -118,10 +118,13 @@ Describe 'ConvertFrom-SctCoMgmtWorkloadFlag' {
 Describe 'Invoke-SctAssessment' {
     It 'returns one row per check and turns a failed read into an Error row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access denied' }
-        $rows = @(Invoke-SctAssessment -SiteCode CON)
+        # 3>$null: the run warns about the checks it skips; that warning is tested further down.
+        $rows = @(Invoke-SctAssessment -SiteCode CON 3>$null)
         $rows.Count | Should -Be (Get-SctCheck).Count
         $rows[0].Priority | Should -Not -BeNullOrEmpty
-        ($rows | Where-Object { $_.Status -ne 'Error' }).Count | Should -Be 0
+        # Checks that read Windows on the server are Skipped when that is refused; every other check is Error.
+        @($rows | Where-Object { $_.Status -notin @('Error', 'Skipped') }).Count | Should -Be 0
+        @($rows | Where-Object { $_.Status -eq 'Skipped' }).Count | Should -Be 2
     }
 }
 
@@ -753,5 +756,90 @@ Describe 'Test-SctContentDistribution' {
     It 'returns Info when there are no distribution point groups' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctContentDistribution -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
+
+Describe 'Skipping checks the account has no access for' {
+    It 'warns once, carries on, and returns a Skipped row with the reason for each check it could not run' {
+        # The SMS Provider answers (with nothing); Windows on the server refuses.
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Namespace -eq 'root\cimv2') { throw 'Access is denied.' } }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $all = @(Invoke-SctAssessment -SiteCode CON 3>&1)
+        $warnings = @($all | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        $rows = @($all | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
+        $warnings.Count | Should -Be 1
+        "$($warnings[0])" | Should -Match 'SCT\.SRV\.001'
+        "$($warnings[0])" | Should -Match 'The other checks continue'
+        $rows.Count | Should -Be @(Get-SctCheck).Count
+        $skipped = @($rows | Where-Object { $_.Status -eq 'Skipped' })
+        $skipped.Count | Should -Be 2
+        $skipped[0].Name | Should -Be 'Site server disks have free space'
+        $skipped[0].Summary | Should -Match 'Access is denied'
+    }
+    It 'does not warn when the access is there' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $all = @(Invoke-SctAssessment -SiteCode CON 3>&1)
+        @($all | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 0
+    }
+    It 'lists what each check requires' {
+        (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SRV.001' }).Requires | Should -Be 'ServerWmi'
+        (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SITE.001' }).Requires | Should -Be 'Provider'
+    }
+    It 'shows skipped checks in the HTML report' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
+        $path = Join-Path $TestDrive 'skipped.html'
+        Test-SctSiteServerDisk -SiteCode CON | Export-SctHtmlReport -Path $path | Out-Null
+        (Get-Content -LiteralPath $path -Raw) | Should -Match '1 check\(s\) were skipped'
+    }
+}
+
+Describe 'Test-SctSiteServerDisk' {
+    BeforeEach {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ DeviceID = 'C:'; Size = 100GB; FreeSpace = 40GB }
+            [pscustomobject]@{ DeviceID = 'E:'; Size = 200GB; FreeSpace = 8GB }
+            [pscustomobject]@{ DeviceID = 'Z:'; Size = 0; FreeSpace = 0 }
+        }
+    }
+    It 'fails when a disk is below the fail limit and ignores a disk with no size' {
+        $r = Test-SctSiteServerDisk -SiteCode CON
+        $r.Status | Should -Be 'Fail'
+        @($r.Data).Count | Should -Be 2
+        ($r.Data | Where-Object { $_.Drive -eq 'E:' }).FreePercent | Should -Be 4
+    }
+    It 'warns between the two limits' {
+        (Test-SctSiteServerDisk -SiteCode CON -FailPercent 2).Status | Should -Be 'Warning'
+    }
+    It 'passes above the warning limit' {
+        (Test-SctSiteServerDisk -SiteCode CON -FailPercent 2 -WarnPercent 3).Status | Should -Be 'Pass'
+    }
+    It 'is skipped, with the reason, when Windows on the server cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
+        $r = Test-SctSiteServerDisk -SiteCode CON
+        $r.Status | Should -Be 'Skipped'
+        $r.Summary | Should -Match 'Access is denied'
+    }
+}
+
+Describe 'Test-SctSiteServerAdministrator' {
+    It 'lists the members of the built-in Administrators group' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM Win32_Group ') { return [pscustomobject]@{ Domain = 'CM01'; Name = 'Administrators' } }
+            [pscustomobject]@{ PartComponent = [pscustomobject]@{ Domain = 'CONTOSO'; Name = 'CM Admins' } }
+            [pscustomobject]@{ PartComponent = [pscustomobject]@{ Domain = 'CM01'; Name = 'Administrator' } }
+        }
+        $r = Test-SctSiteServerAdministrator -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Members | Should -Contain 'CONTOSO\CM Admins'
+    }
+    It 'is skipped when Windows on the server cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
+        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Skipped'
+    }
+    It 'returns Error when the group is not returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Error'
     }
 }
