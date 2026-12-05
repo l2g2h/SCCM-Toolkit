@@ -1676,6 +1676,27 @@ function Invoke-SctAssessment {
     }
 }
 
+function Get-SctRowValue {
+    <#
+    .SYNOPSIS
+    Reads one property of a result row, or returns nothing when the row does not have it.
+    .DESCRIPTION
+    Rows saved by an older version of the module (before 0.8.0) have no Verified or VerifiedOn property, and
+    strict mode makes reading a missing property an error. The output commands read those two properties
+    through this function so that old saved runs can still be reported on and compared.
+    Internal: not exported.
+    .PARAMETER Row
+    A result row, new or loaded from a file.
+    .PARAMETER Name
+    The property to read.
+    #>
+    [CmdletBinding()]
+    param($Row, [Parameter(Mandatory = $true)][string] $Name)
+    if ($null -eq $Row) { return }
+    $property = $Row.PSObject.Properties[$Name]
+    if ($property) { $property.Value }
+}
+
 function Get-SctCheck {
     <#
     .SYNOPSIS
@@ -1743,8 +1764,8 @@ function Export-SctResult {
                     SiteCode   = $item.SiteCode
                     Source     = $item.Source
                     DataSource = $item.DataSource
-                    Verified   = [bool]$item.Verified
-                    VerifiedOn = $item.VerifiedOn
+                    Verified   = [bool](Get-SctRowValue -Row $item -Name 'Verified')
+                    VerifiedOn = (Get-SctRowValue -Row $item -Name 'VerifiedOn')
                     Data       = $item.Data
                     CheckedAt  = ([datetime]$item.CheckedAt).ToString('o')
                 }
@@ -1880,7 +1901,7 @@ function Export-SctHtmlReport {
         }
         [void]$builder.AppendLine('</p>')
         # Say plainly how much of the page rests on checks nobody has confirmed on a real site yet.
-        $unverified = @($all | Where-Object { -not $_.Verified }).Count
+        $unverified = @($all | Where-Object { -not (Get-SctRowValue -Row $_ -Name 'Verified') }).Count
         if ($unverified -gt 0) {
             [void]$builder.AppendLine("<p class=`"note`"><strong>$unverified of $($all.Count) checks have not yet been verified against a live site.</strong> Treat their findings as pointers to look, and compare them with the console.</p>")
         }
@@ -1892,8 +1913,9 @@ function Export-SctHtmlReport {
             $finding = & $encode $item.Summary
             if ([string]$item.DataSource -eq 'Undocumented') { $finding = $finding + ' <span class="note">(unconfirmed data source)</span>' }
             $verifiedCell = 'No'
-            if ($item.Verified) { $verifiedCell = 'Yes' }
-            if ($item.VerifiedOn) { $verifiedCell = "Yes ($(& $encode $item.VerifiedOn))" }
+            $verifiedOn = Get-SctRowValue -Row $item -Name 'VerifiedOn'
+            if (Get-SctRowValue -Row $item -Name 'Verified') { $verifiedCell = 'Yes' }
+            if ($verifiedOn) { $verifiedCell = "Yes ($(& $encode $verifiedOn))" }
             [void]$builder.AppendLine("<tr><td class=`"$(& $encode $status)`">$(& $encode $status)</td><td>$(& $encode $item.Priority)</td><td>$nameCell</td><td>$finding</td><td>$(& $encode $item.Area)</td><td>$(& $encode $item.Id)</td><td>$verifiedCell</td></tr>")
         }
         [void]$builder.AppendLine('</tbody></table>')
@@ -1907,7 +1929,7 @@ function Export-SctHtmlReport {
 
 # Public commands. Keep this list and FunctionsToExport in SccmToolkit.psd1 the same.
 # Internal helpers (Get-SctCimData, New-SctResult, Get-SctPolicyXml, Get-SctCoManagementState,
-# Get-SctWorstStatus) are left out on purpose.
+# Get-SctWorstStatus, Get-SctRowValue) are left out on purpose.
 Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
     ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,

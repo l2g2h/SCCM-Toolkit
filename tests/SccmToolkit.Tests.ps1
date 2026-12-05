@@ -592,3 +592,14 @@ Describe 'Invoke-SccmAssessment.ps1 (the one-command run script)' {
         (Get-Content (Join-Path $run[0].FullName 'summary.md') -Raw) | Should -Match 'site code: CON'
     }
 }
+
+Describe 'Runs saved by an older version' {
+    It 'can still be reported on although their rows have no Verified property' {
+        $old = [pscustomobject]@{ Id = 'SCT.SITE.001'; Name = 'Site version is in support'; Area = 'Site'; Priority = 'Medium'; Status = 'Pass'
+            Summary = 'Version 2509 is supported.'; SiteCode = 'CON'; Source = ''; DataSource = 'Documented'; Data = $null; CheckedAt = (Get-Date) }
+        $html = Join-Path $TestDrive 'old.html'; $json = Join-Path $TestDrive 'old.json'
+        { $old | Export-SctHtmlReport -Path $html | Out-Null } | Should -Not -Throw
+        { $old | Export-SctResult -Path $json | Out-Null } | Should -Not -Throw
+        (Import-SctResult $json)[0].Verified | Should -Be $false
+    }
+}
