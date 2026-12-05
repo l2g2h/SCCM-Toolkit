@@ -1,12 +1,13 @@
 # Status and roadmap
 
-Last updated 2026-12-04, module version 0.7.1. Keep this page honest: it is the difference between "a check exists" and "a check is right".
+Last updated 2026-12-04, module version 0.8.0. Keep this page honest: it is the difference between "a check exists" and "a check is right".
 
 ## What is proven
 
 - The module loads and every command has help, under PowerShell 7 (checked while writing) and, through the unit tests, under Windows PowerShell 5.1.
 - 64 unit tests pass on Windows PowerShell 5.1 and PowerShell 7 (GitHub Actions). They prove each check's logic against made-up data.
 - The saved-run, comparison and HTML report commands work on made-up data.
+- The run script `Invoke-SccmAssessment.ps1` runs end to end on made-up data and writes its four files. Its `-Credential` path (a remote CIM session) has not been exercised.
 
 ## What is not proven
 

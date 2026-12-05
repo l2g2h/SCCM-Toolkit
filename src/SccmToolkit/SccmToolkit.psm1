@@ -85,6 +85,15 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.SEC.004'; Command = 'Test-SctForest'; Priority = 'Medium'; DataSource = 'Undocumented' }
 )
 
+# Checks that have been compared with the console on a live site, and the Configuration Manager version of
+# that site. "Verified" is a different thing from DataSource: DataSource says whether Microsoft documents what
+# a check reads; Verified says someone has seen the check give the right answer on a real site.
+# EMPTY ON PURPOSE as of 0.8.0: nothing has been run against a live site yet.
+# To mark a check verified, add a line such as:   'SCT.SITE.001' = '2509'
+# and remove its line from docs/07-status-and-roadmap.md in the same pull request.
+$script:SctVerifiedTable = @{
+}
+
 function Get-SctCimData {
     <#
     .SYNOPSIS
@@ -142,6 +151,8 @@ function New-SctResult {
     knowing which check made them. Priority and DataSource are not passed in: they are looked up by Id in
     $script:SctCheckTable, so they are set in exactly one place.
 
+    Verified and VerifiedOn come from $script:SctVerifiedTable the same way.
+
     Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
     out of support now. Info = a count or a fact, no judgement. Error = the check could not read what it needs.
 
@@ -178,6 +189,8 @@ function New-SctResult {
     $meta = $script:SctCheckTable | Where-Object { $_.Id -eq $Id } | Select-Object -First 1
     $priority = $null; $dataSource = $null
     if ($meta) { $priority = $meta.Priority; $dataSource = $meta.DataSource }
+    $verifiedOn = $null
+    if ($script:SctVerifiedTable.ContainsKey($Id)) { $verifiedOn = [string]$script:SctVerifiedTable[$Id] }
     [pscustomobject]@{
         PSTypeName = 'SccmToolkit.Result'   # type name, so a format file can be added later
         Id         = $Id
@@ -189,6 +202,8 @@ function New-SctResult {
         SiteCode   = $SiteCode
         Source     = $Source
         DataSource = $dataSource
+        Verified   = [bool]$verifiedOn      # has this check been confirmed on a live site?
+        VerifiedOn = $verifiedOn            # the Configuration Manager version it was confirmed on, or nothing
         Data       = $Data
         CheckedAt  = (Get-Date)
     }
@@ -1661,13 +1676,35 @@ function Invoke-SctAssessment {
     }
 }
 
+function Get-SctRowValue {
+    <#
+    .SYNOPSIS
+    Reads one property of a result row, or returns nothing when the row does not have it.
+    .DESCRIPTION
+    Rows saved by an older version of the module (before 0.8.0) have no Verified or VerifiedOn property, and
+    strict mode makes reading a missing property an error. The output commands read those two properties
+    through this function so that old saved runs can still be reported on and compared.
+    Internal: not exported.
+    .PARAMETER Row
+    A result row, new or loaded from a file.
+    .PARAMETER Name
+    The property to read.
+    #>
+    [CmdletBinding()]
+    param($Row, [Parameter(Mandatory = $true)][string] $Name)
+    if ($null -eq $Row) { return }
+    $property = $Row.PSObject.Properties[$Name]
+    if ($property) { $property.Value }
+}
+
 function Get-SctCheck {
     <#
     .SYNOPSIS
     Lists every check with its priority and whether Microsoft documents its data source.
     .DESCRIPTION
-    Returns the check table: Id, Command (the function that runs it), Priority (High, Medium, Low) and
-    DataSource (Documented or Undocumented). Use it to see what a run will cover without touching a site.
+    Returns the check table: Id, Command (the function that runs it), Priority (High, Medium, Low),
+    DataSource (Documented or Undocumented), Verified (has it been confirmed on a live site) and VerifiedOn
+    (the Configuration Manager version it was confirmed on). Use it to see what a run will cover without touching a site.
     Priority: High = Microsoft documents it as blocking a cutover, or it is a known attack path. Medium = needs a
     replacement or cleanup decision. Low = context.
     .EXAMPLE
@@ -1675,7 +1712,18 @@ function Get-SctCheck {
     #>
     [CmdletBinding()]
     param()
-    $script:SctCheckTable
+    foreach ($check in $script:SctCheckTable) {
+        $verifiedOn = $null
+        if ($script:SctVerifiedTable.ContainsKey($check.Id)) { $verifiedOn = [string]$script:SctVerifiedTable[$check.Id] }
+        [pscustomobject]@{
+            Id         = $check.Id
+            Command    = $check.Command
+            Priority   = $check.Priority
+            DataSource = $check.DataSource
+            Verified   = [bool]$verifiedOn
+            VerifiedOn = $verifiedOn
+        }
+    }
 }
 
 function Export-SctResult {
@@ -1716,6 +1764,8 @@ function Export-SctResult {
                     SiteCode   = $item.SiteCode
                     Source     = $item.Source
                     DataSource = $item.DataSource
+                    Verified   = [bool](Get-SctRowValue -Row $item -Name 'Verified')
+                    VerifiedOn = (Get-SctRowValue -Row $item -Name 'VerifiedOn')
                     Data       = $item.Data
                     CheckedAt  = ([datetime]$item.CheckedAt).ToString('o')
                 }
@@ -1850,14 +1900,23 @@ function Export-SctHtmlReport {
             [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>")
         }
         [void]$builder.AppendLine('</p>')
-        [void]$builder.AppendLine('<table><thead><tr><th>Status</th><th>Priority</th><th>Check</th><th>Finding</th><th>Area</th><th>Id</th></tr></thead><tbody>')
+        # Say plainly how much of the page rests on checks nobody has confirmed on a real site yet.
+        $unverified = @($all | Where-Object { -not (Get-SctRowValue -Row $_ -Name 'Verified') }).Count
+        if ($unverified -gt 0) {
+            [void]$builder.AppendLine("<p class=`"note`"><strong>$unverified of $($all.Count) checks have not yet been verified against a live site.</strong> Treat their findings as pointers to look, and compare them with the console.</p>")
+        }
+        [void]$builder.AppendLine('<table><thead><tr><th>Status</th><th>Priority</th><th>Check</th><th>Finding</th><th>Area</th><th>Id</th><th>Verified</th></tr></thead><tbody>')
         foreach ($item in $sorted) {
             $status = [string]$item.Status
             $nameCell = & $encode $item.Name
             if ($item.Source) { $nameCell = "<a href=`"$(& $encode $item.Source)`">$nameCell</a>" }
             $finding = & $encode $item.Summary
             if ([string]$item.DataSource -eq 'Undocumented') { $finding = $finding + ' <span class="note">(unconfirmed data source)</span>' }
-            [void]$builder.AppendLine("<tr><td class=`"$(& $encode $status)`">$(& $encode $status)</td><td>$(& $encode $item.Priority)</td><td>$nameCell</td><td>$finding</td><td>$(& $encode $item.Area)</td><td>$(& $encode $item.Id)</td></tr>")
+            $verifiedCell = 'No'
+            $verifiedOn = Get-SctRowValue -Row $item -Name 'VerifiedOn'
+            if (Get-SctRowValue -Row $item -Name 'Verified') { $verifiedCell = 'Yes' }
+            if ($verifiedOn) { $verifiedCell = "Yes ($(& $encode $verifiedOn))" }
+            [void]$builder.AppendLine("<tr><td class=`"$(& $encode $status)`">$(& $encode $status)</td><td>$(& $encode $item.Priority)</td><td>$nameCell</td><td>$finding</td><td>$(& $encode $item.Area)</td><td>$(& $encode $item.Id)</td><td>$verifiedCell</td></tr>")
         }
         [void]$builder.AppendLine('</tbody></table>')
         [void]$builder.AppendLine("<p class=`"note`">$($all.Count) checks. Generated $(& $encode ((Get-Date).ToString('yyyy-MM-dd HH:mm'))) by SccmToolkit $(& $encode $MyInvocation.MyCommand.Module.Version). Read-only assessment; nothing was changed on the site.</p>")
@@ -1870,7 +1929,7 @@ function Export-SctHtmlReport {
 
 # Public commands. Keep this list and FunctionsToExport in SccmToolkit.psd1 the same.
 # Internal helpers (Get-SctCimData, New-SctResult, Get-SctPolicyXml, Get-SctCoManagementState,
-# Get-SctWorstStatus) are left out on purpose.
+# Get-SctWorstStatus, Get-SctRowValue) are left out on purpose.
 Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
     ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,
