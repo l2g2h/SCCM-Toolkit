@@ -1013,10 +1013,159 @@ function Get-SctCheck {
     $script:SctCheckTable
 }
 
+function Export-SctResult {
+    <#
+    .SYNOPSIS
+    Saves assessment results to a JSON file so a run can be kept, reported on later and compared with another run.
+    .EXAMPLE
+    Invoke-SctAssessment | Export-SctResult -Path .\run-1.json
+    .NOTES
+    The file holds server names and site codes. Keep it out of public places.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true)] $Result,
+        [Parameter(Mandatory = $true)][string] $Path
+    )
+    begin { $all = New-Object System.Collections.Generic.List[object] }
+    process { foreach ($item in @($Result)) { $all.Add($item) } }
+    end {
+        $rows = @(foreach ($item in $all) {
+                [ordered]@{
+                    Id         = $item.Id
+                    Name       = $item.Name
+                    Area       = $item.Area
+                    Priority   = $item.Priority
+                    Status     = $item.Status
+                    Summary    = $item.Summary
+                    SiteCode   = $item.SiteCode
+                    Source     = $item.Source
+                    DataSource = $item.DataSource
+                    Data       = $item.Data
+                    CheckedAt  = ([datetime]$item.CheckedAt).ToString('o')
+                }
+            })
+        $document = [ordered]@{
+            Tool          = 'SccmToolkit'
+            ModuleVersion = $MyInvocation.MyCommand.Module.Version.ToString()
+            GeneratedAt   = (Get-Date).ToString('o')
+            Results       = $rows
+        }
+        $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        $json = $document | ConvertTo-Json -Depth 8
+        [System.IO.File]::WriteAllText($fullPath, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Get-Item -LiteralPath $fullPath
+    }
+}
+
+function Import-SctResult {
+    <#
+    .SYNOPSIS
+    Reads results saved by Export-SctResult.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Path)
+    $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $document = [System.IO.File]::ReadAllText($fullPath) | ConvertFrom-Json
+    @($document.Results)
+}
+
+function Compare-SctResult {
+    <#
+    .SYNOPSIS
+    Compares two runs and shows which checks changed status, appeared or disappeared.
+    .EXAMPLE
+    Compare-SctResult -Reference (Import-SctResult .\run-1.json) -Difference (Import-SctResult .\run-2.json)
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()] $Reference,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()] $Difference
+    )
+    $before = @{}; foreach ($item in @($Reference)) { $before[[string]$item.Id] = $item }
+    $after = @{}; foreach ($item in @($Difference)) { $after[[string]$item.Id] = $item }
+    $ids = @(@($before.Keys) + @($after.Keys) | Sort-Object -Unique)
+    foreach ($id in $ids) {
+        $old = $before[$id]; $new = $after[$id]
+        if (-not $old) { $change = 'Added' }
+        elseif (-not $new) { $change = 'Removed' }
+        elseif ([string]$old.Status -ne [string]$new.Status) { $change = 'Changed' }
+        else { $change = 'Unchanged' }
+        $shown = $new; if (-not $shown) { $shown = $old }
+        $statusBefore = $null; if ($old) { $statusBefore = [string]$old.Status }
+        $statusAfter = $null; if ($new) { $statusAfter = [string]$new.Status }
+        [pscustomobject]@{
+            Id           = $id
+            Name         = $shown.Name
+            Change       = $change
+            StatusBefore = $statusBefore
+            StatusAfter  = $statusAfter
+            Summary      = $shown.Summary
+        }
+    }
+}
+
+function Export-SctHtmlReport {
+    <#
+    .SYNOPSIS
+    Writes assessment results as one self-contained HTML page, findings that need attention first.
+    .EXAMPLE
+    Invoke-SctAssessment | Export-SctHtmlReport -Path .\assessment.html
+    .NOTES
+    The page holds server names and site codes. Keep it out of public places.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true)] $Result,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [string] $Title = 'Configuration Manager assessment'
+    )
+    begin { $all = New-Object System.Collections.Generic.List[object] }
+    process { foreach ($item in @($Result)) { $all.Add($item) } }
+    end {
+        $statusRank = @{ Fail = 0; Warning = 1; Error = 2; Info = 3; Pass = 4 }
+        $priorityRank = @{ High = 0; Medium = 1; Low = 2 }
+        $sorted = @($all | Sort-Object -Property `
+                @{ Expression = { if ($statusRank.ContainsKey([string]$_.Status)) { $statusRank[[string]$_.Status] } else { 9 } } },
+                @{ Expression = { if ($priorityRank.ContainsKey([string]$_.Priority)) { $priorityRank[[string]$_.Priority] } else { 9 } } },
+                @{ Expression = { [string]$_.Id } })
+        $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+        $builder = New-Object System.Text.StringBuilder
+        [void]$builder.AppendLine('<!DOCTYPE html>')
+        [void]$builder.AppendLine('<html lang="en"><head><meta charset="utf-8">')
+        [void]$builder.AppendLine("<title>$(& $encode $Title)</title>")
+        [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem 1rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Error{color:#5c2e91;font-weight:600}.Pass{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}</style>')
+        [void]$builder.AppendLine('</head><body>')
+        [void]$builder.AppendLine("<h1>$(& $encode $Title)</h1>")
+        [void]$builder.AppendLine('<p class="tiles">')
+        foreach ($status in @('Fail', 'Warning', 'Error', 'Info', 'Pass')) {
+            $count = @($all | Where-Object { [string]$_.Status -eq $status }).Count
+            [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>")
+        }
+        [void]$builder.AppendLine('</p>')
+        [void]$builder.AppendLine('<table><thead><tr><th>Status</th><th>Priority</th><th>Check</th><th>Finding</th><th>Area</th><th>Id</th></tr></thead><tbody>')
+        foreach ($item in $sorted) {
+            $status = [string]$item.Status
+            $nameCell = & $encode $item.Name
+            if ($item.Source) { $nameCell = "<a href=`"$(& $encode $item.Source)`">$nameCell</a>" }
+            $finding = & $encode $item.Summary
+            if ([string]$item.DataSource -eq 'Undocumented') { $finding = $finding + ' <span class="note">(unconfirmed data source)</span>' }
+            [void]$builder.AppendLine("<tr><td class=`"$(& $encode $status)`">$(& $encode $status)</td><td>$(& $encode $item.Priority)</td><td>$nameCell</td><td>$finding</td><td>$(& $encode $item.Area)</td><td>$(& $encode $item.Id)</td></tr>")
+        }
+        [void]$builder.AppendLine('</tbody></table>')
+        [void]$builder.AppendLine("<p class=`"note`">$($all.Count) checks. Generated $(& $encode ((Get-Date).ToString('yyyy-MM-dd HH:mm'))) by SccmToolkit $(& $encode $MyInvocation.MyCommand.Module.Version). Read-only assessment; nothing was changed on the site.</p>")
+        [void]$builder.AppendLine('</body></html>')
+        $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        [System.IO.File]::WriteAllText($fullPath, $builder.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+        Get-Item -LiteralPath $fullPath
+    }
+}
+
 Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
     ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,
     Test-SctInactiveClient, Test-SctClientOperatingSystem, Test-SctSoftwareUpdatePoint, Test-SctApplication,
     Test-SctTaskSequence, Test-SctCoMgmtWorkload, Test-SctCoManagedDevice, Test-SctDeviceJoinState,
     Test-SctCloudManagementGateway, Test-SctPxePassword, Test-SctBootImageCommandSupport, Test-SctAdministrator,
-    Test-SctForest, Test-SctComponentStatus, Test-SctSiteSystemStatus, Test-SctUpdateSync, Test-SctBoundaryWithoutGroup
+    Test-SctForest, Test-SctComponentStatus, Test-SctSiteSystemStatus, Test-SctUpdateSync, Test-SctBoundaryWithoutGroup,
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport
