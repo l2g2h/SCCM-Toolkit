@@ -603,3 +603,155 @@ Describe 'Runs saved by an older version' {
         (Import-SctResult $json)[0].Verified | Should -Be $false
     }
 }
+
+Describe 'Test-SctBoundaryGroup' {
+    It 'warns when a boundary group has no site systems or no boundaries' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ GroupID = 1; MemberCount = 3; SiteSystemCount = 2 }
+            [pscustomobject]@{ GroupID = 2; MemberCount = 0; SiteSystemCount = 1 }
+            [pscustomobject]@{ GroupID = 3; MemberCount = 4; SiteSystemCount = 0 }
+        }
+        $r = Test-SctBoundaryGroup -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.WithoutBoundaries | Should -Be 1
+        $r.Data.WithoutSiteSystems | Should -Be 1
+    }
+    It 'passes when every group has both' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ GroupID = 1; MemberCount = 3; SiteSystemCount = 2 } }
+        (Test-SctBoundaryGroup -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'returns Info when there are no boundary groups' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctBoundaryGroup -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
+
+Describe 'Test-SctIncrementalCollection' {
+    It 'counts refresh types 4 and 6 as incremental and passes under the limit' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00001'; RefreshType = 1 }
+            [pscustomobject]@{ CollectionID = 'CON00002'; RefreshType = 2 }
+            [pscustomobject]@{ CollectionID = 'CON00003'; RefreshType = 4 }
+            [pscustomobject]@{ CollectionID = 'CON00004'; RefreshType = 6 }
+        }
+        $r = Test-SctIncrementalCollection -SiteCode CON
+        $r.Status | Should -Be 'Pass'
+        $r.Data.Incremental | Should -Be 2
+    }
+    It 'warns above the limit' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00003'; RefreshType = 4 }
+            [pscustomobject]@{ CollectionID = 'CON00004'; RefreshType = 6 }
+        }
+        (Test-SctIncrementalCollection -SiteCode CON -MaxIncremental 1).Status | Should -Be 'Warning'
+    }
+    It 'returns Info when the refresh type is not returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00001'; RefreshType = $null }
+            [pscustomobject]@{ CollectionID = 'CON00002'; RefreshType = $null }
+        }
+        $r = Test-SctIncrementalCollection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.RefreshTypeReturned | Should -Be $false
+    }
+}
+
+Describe 'Test-SctCollectionVariable' {
+    It 'warns and adds up the variables' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00010'; CollectionVariablesCount = 2 }
+            [pscustomobject]@{ CollectionID = 'CON00011'; CollectionVariablesCount = 1 }
+        }
+        $r = Test-SctCollectionVariable -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.CollectionsWithVariables | Should -Be 2
+        $r.Data.Variables | Should -Be 3
+    }
+    It 'passes when no collection has variables' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctCollectionVariable -SiteCode CON).Status | Should -Be 'Pass'
+    }
+}
+
+Describe 'Test-SctAutoDeploymentRule' {
+    It 'warns when an enabled rule failed on its last run' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ AutoDeploymentID = 1; AutoDeploymentEnabled = $true; LastErrorCode = 0; IsServicingPlan = $false }
+            [pscustomobject]@{ AutoDeploymentID = 2; AutoDeploymentEnabled = $true; LastErrorCode = -2016409844; IsServicingPlan = $false }
+        }
+        $r = Test-SctAutoDeploymentRule -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.EnabledFailing | Should -Be 1
+    }
+    It 'ignores a failed rule that is disabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ AutoDeploymentID = 1; AutoDeploymentEnabled = $true; LastErrorCode = 0; IsServicingPlan = $true }
+            [pscustomobject]@{ AutoDeploymentID = 2; AutoDeploymentEnabled = $false; LastErrorCode = 5; IsServicingPlan = $false }
+        }
+        $r = Test-SctAutoDeploymentRule -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be 1
+        $r.Data.ServicingPlans | Should -Be 1
+    }
+    It 'returns Info when there are no rules' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctAutoDeploymentRule -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
+
+Describe 'Test-SctPackage' {
+    It 'counts classic packages' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ PackageID = 'CON00020' }; [pscustomobject]@{ PackageID = 'CON00021' } }
+        $r = Test-SctPackage -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Packages | Should -Be 2
+    }
+    It 'reports zero without the replacement sentence' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctPackage -SiteCode CON
+        $r.Data.Packages | Should -Be 0
+        $r.Summary | Should -Be '0 classic packages.'
+    }
+}
+
+Describe 'Test-SctDeployment' {
+    It 'counts deployments by type and puts unknown types under other' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ DeploymentID = 'a'; FeatureType = 1 }
+            [pscustomobject]@{ DeploymentID = 'b'; FeatureType = 1 }
+            [pscustomobject]@{ DeploymentID = 'c'; FeatureType = 5 }
+            [pscustomobject]@{ DeploymentID = 'd'; FeatureType = 7 }
+            [pscustomobject]@{ DeploymentID = 'e'; FeatureType = 11 }
+        }
+        $r = Test-SctDeployment -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Total | Should -Be 5
+        $r.Data.Applications | Should -Be 2
+        $r.Data.SoftwareUpdates | Should -Be 1
+        $r.Data.TaskSequences | Should -Be 1
+        $r.Data.Programs | Should -Be 0
+        $r.Data.Other | Should -Be 1
+    }
+}
+
+Describe 'Test-SctContentDistribution' {
+    It 'warns when a distribution point group reports errors' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ GroupID = 'g1'; NumberErrors = 0; NumberInProgress = 1; NumberSuccess = 40 }
+            [pscustomobject]@{ GroupID = 'g2'; NumberErrors = 3; NumberInProgress = 0; NumberSuccess = 12 }
+        }
+        $r = Test-SctContentDistribution -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.GroupsWithErrors | Should -Be 1
+        $r.Data.Errors | Should -Be 3
+        $r.Data.InProgress | Should -Be 1
+    }
+    It 'passes when no group reports errors' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ GroupID = 'g1'; NumberErrors = 0; NumberInProgress = 0; NumberSuccess = 40 } }
+        (Test-SctContentDistribution -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'returns Info when there are no distribution point groups' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctContentDistribution -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
