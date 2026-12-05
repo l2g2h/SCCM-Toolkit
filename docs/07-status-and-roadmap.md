@@ -1,11 +1,11 @@
 # Status and roadmap
 
-Last updated 2026-12-04, module version 0.8.0. Keep this page honest: it is the difference between "a check exists" and "a check is right".
+Last updated 2026-12-04, module version 0.9.0. Keep this page honest: it is the difference between "a check exists" and "a check is right".
 
 ## What is proven
 
 - The module loads and every command has help, under PowerShell 7 (checked while writing) and, through the unit tests, under Windows PowerShell 5.1.
-- 64 unit tests pass on Windows PowerShell 5.1 and PowerShell 7 (GitHub Actions). They prove each check's logic against made-up data.
+- The unit tests pass on Windows PowerShell 5.1 and PowerShell 7 (GitHub Actions). They prove each check's logic against made-up data.
 - The saved-run, comparison and HTML report commands work on made-up data.
 - The run script `Invoke-SccmAssessment.ps1` runs end to end on made-up data and writes its four files. Its `-Credential` path (a remote CIM session) has not been exercised.
 
@@ -30,6 +30,10 @@ Last updated 2026-12-04, module version 0.8.0. Keep this page honest: it is the 
 | Operating system text contains `Server` / `Workstation` | SCT.CLIENT.006 | General product knowledge |
 | Whether `SMS_Admin.RoleNames` is returned by a query | SCT.SEC.003 | Unknown; the check handles both cases |
 | Whether the task name is in `TaskName` or `ItemName` | SCT.SITE.002 | Unknown; the check accepts either |
+| Whether `SMS_Collection.RefreshType` (documented as a lazy property) is returned by a query | SCT.COLL.001 | Microsoft's class reference; the check handles both cases |
+| `PackageType = 0` selects only classic packages | SCT.REPL.010 | General product knowledge |
+| `SMS_DeploymentSummary.FeatureType` numbers 1, 2, 5, 6, 7 | SCT.REPL.012 | General product knowledge |
+| `SMS_DPGroupInfo` counters match the console's distribution point group status | SCT.OPS.005 | The class is documented; the meaning of the counters is assumed |
 | The lowest Configuration Manager role that can run everything | All | Intended: Read-only Analyst |
 
 Also: checks SCT.SEC.002, SCT.SEC.003, SCT.OPS.002 and SCT.OPS.004 are marked `Documented` from memory of the Microsoft class reference; the pages were not re-opened when they were written. The Microsoft links in the checks were not all re-opened either.
@@ -44,7 +48,8 @@ These need a live site to list the real names first (read-only), then they can b
 - Enhanced HTTP enabled; HTTPS (PKI) only
 - SMS Provider authentication level
 - Secrets in collection variables and task sequence variables
-- Content distribution failures (which class to read is uncertain)
+- Content distribution failures for content sent to single distribution points (group status is covered by SCT.OPS.005)
+- Client settings, configuration baselines and Microsoft Entra tenant records (class and property names need confirming)
 
 ## Roadmap
 

@@ -2,6 +2,18 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## 0.9.0 (2026-12-04)
+
+Seven checks on data Microsoft documents (31 checks in total). Check Ids in new areas `BG` and `COLL`, and `REPL.010` / `REPL.012`, were chosen to stay clear of the numbers proposed in the project's check list.
+
+- SCT.BG.001 boundary groups without boundaries or site systems.
+- SCT.COLL.001 incrementally updated collections against Microsoft's guidance of about 200.
+- SCT.COLL.002 collections that carry collection variables (a place secrets are kept).
+- SCT.SUP.002 automatic deployment rules, and enabled rules whose last run failed.
+- SCT.REPL.010 classic packages to replace.
+- SCT.REPL.012 deployments by type.
+- SCT.OPS.005 distribution point groups with content errors.
+
 ## 0.8.0 (2026-12-04)
 
 - `Invoke-SccmAssessment.ps1`: one command that checks requirements, runs every check with progress on screen, and writes `results.json`, `results.csv`, `assessment.html` and `summary.md` into `.\Output\<time stamp>\`. `Output/` is in `.gitignore`.
