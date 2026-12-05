@@ -90,7 +90,7 @@ Saved runs and the HTML page hold server names and site codes. Keep them out of 
 
 ## Result row
 
-`Id`, `Name`, `Area`, `Priority` (High, Medium, Low), `Status` (Pass, Warning, Fail, Info, Error, Skipped), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `DataSource` (Documented or Undocumented), `Verified` and `VerifiedOn` (confirmed on a live site; none are yet), `Data`, `CheckedAt`.
+`Id`, `Name`, `Area`, `Priority` (High, Medium, Low), `Status` (Pass, Warning, Fail, Info, Investigate, Skipped), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `DataSource` (Documented or Undocumented), `Verified` and `VerifiedOn` (confirmed on a live site; none are yet), `Data`, `CheckedAt`.
 
 `Get-SctCheck` lists every check with its priority. A check marked `Undocumented` reads site settings that Microsoft does not document; treat its result as unconfirmed until it has been compared with the console on a live site.
 

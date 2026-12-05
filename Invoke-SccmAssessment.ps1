@@ -183,11 +183,11 @@ $results | ForEach-Object {
 } | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8
 
 $counts = [ordered]@{}
-foreach ($status in @('Fail', 'Warning', 'Error', 'Skipped', 'Info', 'Pass')) {
+foreach ($status in @('Fail', 'Warning', 'Investigate', 'Skipped', 'Info', 'Pass')) {
     $counts[$status] = @($results | Where-Object { [string]$_.Status -eq $status }).Count
 }
 $unverified = @($results | Where-Object { -not $_.Verified }).Count
-$attention = @($results | Where-Object { [string]$_.Status -in @('Fail', 'Warning', 'Error', 'Skipped') })
+$attention = @($results | Where-Object { [string]$_.Status -in @('Fail', 'Warning', 'Investigate', 'Skipped') })
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add("# $Title")
 $lines.Add('')
@@ -214,8 +214,8 @@ $lines.Add('These files hold server names, the site code and sometimes account n
 
 Write-Step '' -Always
 Write-Step ("Assessment of site $SiteCode finished in $(Get-Elapsed): " + (($counts.Keys | ForEach-Object { "${_} $($counts[$_])" }) -join ', ')) -Always
-if ($counts['Error'] -gt 0) {
-    Write-Warning "$($counts['Error']) check(s) could not read what they need (status Error). That is about access or about the check, not a finding about the site. See summary.md."
+if ($counts['Investigate'] -gt 0) {
+    Write-Warning "$($counts['Investigate']) check(s) could not read what they need (status Investigate). That is about access or about the check, not a finding about the site. See summary.md."
 }
 if ($counts['Skipped'] -gt 0) {
     Write-Warning "$($counts['Skipped']) check(s) were skipped because this account lacks the access they need. The site was not judged on those points. See summary.md for which and why."

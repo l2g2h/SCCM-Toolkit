@@ -30,9 +30,9 @@ Describe 'Test-SctSiteVersion' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ SiteCode = 'CON'; Version = '5.00.9999.1000'; BuildNumber = 9999; Type = 2 } }
         (Test-SctSiteVersion -SiteCode CON).Status | Should -Be 'Info'
     }
-    It 'returns Error when the site is not found' {
+    It 'returns Investigate when the site is not found' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
-        (Test-SctSiteVersion -SiteCode CON).Status | Should -Be 'Error'
+        (Test-SctSiteVersion -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }
 
@@ -82,9 +82,9 @@ Describe 'Test-SctClientPush' {
         $r.Status | Should -Be 'Warning'
         $r.Summary | Should -Match 'NTLM'
     }
-    It 'returns Error when the setting is missing' {
+    It 'returns Investigate when the setting is missing' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
-        (Test-SctClientPush -SiteCode CON).Status | Should -Be 'Error'
+        (Test-SctClientPush -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }
 
@@ -116,14 +116,14 @@ Describe 'ConvertFrom-SctCoMgmtWorkloadFlag' {
 }
 
 Describe 'Invoke-SctAssessment' {
-    It 'returns one row per check and turns a failed read into an Error row' {
+    It 'returns one row per check and turns a failed read into an Investigate row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access denied' }
         # 3>$null: the run warns about the checks it skips; that warning is tested further down.
         $rows = @(Invoke-SctAssessment -SiteCode CON 3>$null)
         $rows.Count | Should -Be (Get-SctCheck).Count
         $rows[0].Priority | Should -Not -BeNullOrEmpty
-        # Checks that read Windows on the server are Skipped when that is refused; every other check is Error.
-        @($rows | Where-Object { $_.Status -notin @('Error', 'Skipped') }).Count | Should -Be 0
+        # Checks that read Windows on the server are Skipped when that is refused; every other check is Investigate.
+        @($rows | Where-Object { $_.Status -notin @('Investigate', 'Skipped') }).Count | Should -Be 0
         @($rows | Where-Object { $_.Status -eq 'Skipped' }).Count | Should -Be 2
     }
 }
@@ -214,9 +214,9 @@ Describe 'Test-SctSiteBackupTask' {
         }
         (Test-SctSiteBackupTask -SiteCode CON).Status | Should -Be 'Warning'
     }
-    It 'returns Error when the task is not found' {
+    It 'returns Investigate when the task is not found' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
-        (Test-SctSiteBackupTask -SiteCode CON).Status | Should -Be 'Error'
+        (Test-SctSiteBackupTask -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }
 
@@ -269,9 +269,9 @@ Describe 'Test-SctNetworkAccessAccount' {
         $r.Status | Should -Be 'Warning'
         $r.Data.Count | Should -Be 1
     }
-    It 'returns Error when the component is missing' {
+    It 'returns Investigate when the component is missing' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
-        (Test-SctNetworkAccessAccount -SiteCode CON).Status | Should -Be 'Error'
+        (Test-SctNetworkAccessAccount -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }
 
@@ -294,9 +294,9 @@ Describe 'Test-SctDiscoveryMethod' {
         }
         (Test-SctDiscoveryMethod -SiteCode CON).Summary | Should -Match 'No Active Directory or network discovery'
     }
-    It 'returns Error when no discovery component is returned' {
+    It 'returns Investigate when no discovery component is returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
-        (Test-SctDiscoveryMethod -SiteCode CON).Status | Should -Be 'Error'
+        (Test-SctDiscoveryMethod -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }
 
@@ -331,10 +331,10 @@ Describe 'Test-SctCoMgmtWorkload' {
         $r.Status | Should -Be 'Pass'
         $r.Data.OnIntune.Count | Should -Be 7
     }
-    It 'returns Error and the rules it found when the value is not a number' {
+    It 'returns Investigate and the rules it found when the value is not a number' {
         $global:SctTestPolicyXml = $script:policyTemplate -f 'Workloads_Name', 'abc'
         $r = Test-SctCoMgmtWorkload -SiteCode CON
-        $r.Status | Should -Be 'Error'
+        $r.Status | Should -Be 'Investigate'
         $r.Data.Rules.Count | Should -Be 3
     }
 }
@@ -464,9 +464,9 @@ Describe 'Test-SctComponentStatus' {
         Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_EXECUTIVE'; MachineName = 'CM01'; Status = 0 } }
         (Test-SctComponentStatus -SiteCode CON).Status | Should -Be 'Pass'
     }
-    It 'returns Error when nothing is returned' {
+    It 'returns Investigate when nothing is returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
-        (Test-SctComponentStatus -SiteCode CON).Status | Should -Be 'Error'
+        (Test-SctComponentStatus -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }
 
@@ -855,8 +855,8 @@ Describe 'Test-SctSiteServerAdministrator' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
         (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Skipped'
     }
-    It 'returns Error when the group is not returned' {
+    It 'returns Investigate when the group is not returned' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
-        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Error'
+        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Investigate'
     }
 }

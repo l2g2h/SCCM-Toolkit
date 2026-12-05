@@ -7,7 +7,7 @@
 | PowerShell | Windows PowerShell 5.1 (on every Windows Server) or PowerShell 7. Nothing else has to be installed to run the checks. |
 | Where to run | On the site server, or on any Windows machine that can reach the server hosting the SMS Provider. |
 | Network, if remote | WinRM to the SMS Provider server (CIM uses WS-Management by default). Running on the server itself needs no WinRM. |
-| Access | A Configuration Manager administrative user that can read the site. The intent is that the built-in **Read-only Analyst** role is enough. This is **not yet confirmed**; if a check returns `Error` with an access message, note which one and try a broader role. |
+| Access | A Configuration Manager administrative user that can read the site. The intent is that the built-in **Read-only Analyst** role is enough. This is **not yet confirmed**; if a check returns `Investigate` with an access message, note which one and try a broader role. |
 | Pester 5 | Only if you want the run shown as Pester tests. Optional. |
 
 Two checks (`SCT.SRV.001`, `SCT.SRV.002`) also read Windows on the site server (disks, local Administrators group). Run on the server itself, any account can; from another machine that needs local administrator rights on the server. Without it the run **warns at the start, names the checks it will skip, carries on**, and those checks come back as `Skipped` with the reason. `Get-SctCheck` shows what each check requires.
@@ -76,7 +76,7 @@ Useful views:
 $results = Invoke-SctAssessment
 
 # Only what needs attention
-$results | Where-Object Status -in Fail, Warning, Error | Format-List Id, Name, Status, Summary
+$results | Where-Object Status -in Fail, Warning, Investigate | Format-List Id, Name, Status, Summary
 
 # Everything, with the numbers behind each finding
 $results | Format-List Id, Priority, Status, Summary, Data
@@ -106,7 +106,7 @@ $container = New-PesterContainer -Path .\checks\Site.Assessment.Tests.ps1 -Data 
 Invoke-Pester -Container $container -Output Detailed
 ```
 
-Each check becomes one test. `Pass` and `Info` count as passed; `Warning`, `Fail` and `Error` count as failed, with the summary as the reason.
+Each check becomes one test. `Pass` and `Info` count as passed; `Warning`, `Fail` and `Investigate` count as failed, with the summary as the reason. `Skipped` shows as skipped.
 
 ## The result row
 
@@ -118,7 +118,7 @@ Every check returns one object with these properties:
 | `Name` | Short name, worded as the good state |
 | `Area` | Group heading (Site, Co-management, Client deployment, Security, Site operations, ...) |
 | `Priority` | `High`, `Medium` or `Low`. See below |
-| `Status` | `Pass`, `Warning`, `Fail`, `Info` or `Error`. See below |
+| `Status` | `Pass`, `Warning`, `Fail`, `Info`, `Investigate` or `Skipped`. See below |
 | `Summary` | One or two plain sentences: what was found and why it matters |
 | `SiteCode` | The site the row is about |
 | `Source` | The Microsoft Learn page behind the check |
@@ -137,7 +137,7 @@ Every check returns one object with these properties:
 | `Fail` | Broken or out of support right now | Fix before relying on the site |
 | `Info` | A count or a fact, with no judgement (how many applications, which discovery methods are on) | Use it for sizing and planning |
 | `Skipped` | The check was not run because the account lacks the access it needs (the word Pester and Maester use). The summary gives the reason | Not a finding. Run on the site server, or with local administrator rights there, to include it |
-| `Error` | The check could not read what it needs: no access, the data is missing, or this site's layout differs from what the check expects | Not a finding about the site. Note the message; it usually means access, or a check that needs correcting |
+| `Investigate` | The check could not read what it needs or something went wrong in it: the data is missing, or this site's layout differs from what the check expects. (Called `Error` before version 0.11.0) | Not a finding about the site. Note the message; it usually means access, or a check that needs correcting |
 
 ### What the priority words mean
 
@@ -199,8 +199,8 @@ Console paths are from general knowledge of the product and may differ slightly 
 | What you see | Likely cause |
 |---|---|
 | `No SMS Provider found on '<server>'` | The server does not host the SMS Provider. Use the server that does (often the site server). |
-| Every check is `Error` with an access or "Invalid namespace" message | The account has no rights on the site, or the site code is wrong |
-| Every check is `Error` with a WinRM message | Remote run without WinRM access. Run on the server itself, or enable WinRM |
-| One check is `Error`: "... was not found in the site control data" | That check expects a name this site does not have. This is exactly the information needed to correct an unconfirmed check; please report it (with names replaced) |
+| Every check is `Investigate` with an access or "Invalid namespace" message | The account has no rights on the site, or the site code is wrong |
+| Every check is `Investigate` with a WinRM message | Remote run without WinRM access. Run on the server itself, or enable WinRM |
+| One check is `Investigate`: "... was not found in the site control data" | That check expects a name this site does not have. This is exactly the information needed to correct an unconfirmed check; please report it (with names replaced) |
 | `Test-SctClientOperatingSystem` is slow | It reads one row per client. Expected on large sites |
 | A build "is newer than this module's support table" | The support table needs a new row. See [04-maintaining.md](04-maintaining.md#keep-the-support-table-current) |
