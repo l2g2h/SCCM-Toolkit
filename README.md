@@ -2,7 +2,7 @@
 
 Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
 
-Status: first trial. Four checks. Unit tested with made-up data; not yet run against a live site.
+Status: first trial. Nine checks. Unit tested with made-up data; not yet run against a live site.
 
 ## What it does
 
@@ -14,6 +14,11 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 | SCT.COMGMT.001 | Co-management is configured | Co-management configuration policies and whether they are assigned |
 | SCT.CLIENT.001 | Automatic client push is off | Client push and NTLM fallback settings in the site control data |
 | SCT.CLIENT.002 | Inactive clients are within the limit | Client summary for All Systems |
+| SCT.CLIENT.006 | Servers and workstations among clients | Operating system of each client record |
+| SCT.SITE.002 | Site backup task is enabled | The built-in backup maintenance task |
+| SCT.SUP.001 | Software update points in use | Site system roles |
+| SCT.REPL.001 | Applications to replace | Applications and whether they are deployed, retired or superseded |
+| SCT.REPL.003 | Task sequences to replace | Task sequences and whether they use a boot image |
 
 ## Requirements
 
