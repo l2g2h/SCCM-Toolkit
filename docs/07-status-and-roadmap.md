@@ -1,6 +1,6 @@
 # Status and roadmap
 
-Last updated 2026-12-04, module version 0.9.0. Keep this page honest: it is the difference between "a check exists" and "a check is right".
+Last updated 2026-12-04, module version 0.10.0. Keep this page honest: it is the difference between "a check exists" and "a check is right".
 
 ## What is proven
 
@@ -34,6 +34,8 @@ Last updated 2026-12-04, module version 0.9.0. Keep this page honest: it is the 
 | `PackageType = 0` selects only classic packages | SCT.REPL.010 | General product knowledge |
 | `SMS_DeploymentSummary.FeatureType` numbers 1, 2, 5, 6, 7 | SCT.REPL.012 | General product knowledge |
 | `SMS_DPGroupInfo` counters match the console's distribution point group status | SCT.OPS.005 | The class is documented; the meaning of the counters is assumed |
+| How the skip handling behaves with a real "access denied" from WinRM (the error text, and how long a refused remote read takes) | SCT.SRV.001, SCT.SRV.002, `Test-SctAccess` | Unit tested with a made-up error only |
+| The shape of `Win32_GroupUser.PartComponent` as CIM returns it (a reference with Domain and Name) | SCT.SRV.002 | General knowledge of CIM; the check falls back to the raw text |
 | The lowest Configuration Manager role that can run everything | All | Intended: Read-only Analyst |
 
 Also: checks SCT.SEC.002, SCT.SEC.003, SCT.OPS.002 and SCT.OPS.004 are marked `Documented` from memory of the Microsoft class reference; the pages were not re-opened when they were written. The Microsoft links in the checks were not all re-opened either.
@@ -59,7 +61,7 @@ In rough order. Each item is decided with the maintainer before it is built.
 
 1. First live run in a lab (Microsoft's Windows 11 and Microsoft 365 deployment lab kit: Configuration Manager, a domain controller and clients, no tenant). Correct the unconfirmed checks from it.
 2. The held checks above.
-3. Checks that need more access than read-only (local administrator on site servers, SQL Server): same run, reported as "not assessed" when access is denied. Needs a sixth status word first.
+3. Skip handling is built (0.10.0) with the first two checks that read Windows on the site server. Next of this kind: the other site systems (not only the site server), SQL Server checks (a second kind of access), registry-based hardening settings.
 4. The rest of the 42-item check list (Medium and Low items), and more site operations checks.
 5. Site documentation export (a written description of the site, for the record before decommission).
 6. Client health checks, written new from a check list.

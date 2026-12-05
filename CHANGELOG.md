@@ -2,6 +2,13 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## 0.10.0 (2026-12-04)
+
+- **Skip handling.** `Invoke-SctAssessment` tests once what the account can read beyond the SMS Provider (`Test-SctAccess`), warns on screen naming the checks it will skip and why, carries on, and returns a row with the new status `Skipped` and the reason for each. `Get-SctCheck` has a `Requires` column. The HTML report, the run script's summary and the Pester run all show skipped checks apart from findings.
+- SCT.SRV.001 site server disks have free space (warning below 15% free, fail below 5%).
+- SCT.SRV.002 members of the local Administrators group of the site server.
+- 33 checks.
+
 ## 0.9.0 (2026-12-04)
 
 Seven checks on data Microsoft documents (31 checks in total). Check Ids in new areas `BG` and `COLL`, and `REPL.010` / `REPL.012`, were chosen to stay clear of the numbers proposed in the project's check list.

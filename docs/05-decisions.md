@@ -44,9 +44,9 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 **Every change is its own pull request, merged by the maintainer.** (Maintainer.) Small, reviewable steps with a record of what changed and why.
 
-## Open: what to do when a check lacks access
+## Decided 2026-12-04: what to do when a check lacks access
 
-Decided so far: checks that need more than read-only access run in the same run and are skipped when access is denied. Still open: exactly how the run tells the person and what the row says. What the reference tools do (read from their code on 2026-12-04, nothing copied):
+**The run tests access once at the start, warns on screen naming the checks it will skip and why, carries on, and gives each skipped check a row with status `Skipped` and the reason.** (Maintainer, after asking what the reference tools do.) The word is `Skipped` because Pester and Maester use it, so both halves of a migration report read alike. The report shows the count at the top; the run script repeats it at the end. Built in 0.10.0 (`Test-SctAccess`, `$script:SctRequiresTable`). What the reference tools do (read from their code on 2026-12-04, nothing copied):
 
 | Tool | What it does without the access it wants |
 |---|---|
@@ -56,7 +56,7 @@ Decided so far: checks that need more than read-only access run in the same run 
 | Testimo (licence unconfirmed) | Has a `Skipped` result, counted and coloured separately in its report |
 | Maester (MIT) | A test can end as `Skipped` with a reason; the report shows skipped tests apart from passed and failed |
 
-Proposal on the table (not yet decided): test access once at the start, print a warning that names the checks that will be skipped and why, carry on, give each skipped check a row with its own status and the reason, show the count at the top of the report and in the final summary.
+The toolkit follows `sp_Blitz` and Maester. Refusing to start loses every check that would have worked; carrying on silently leaves a gap nobody notices.
 
 ## Conventions still open to question
 
@@ -66,5 +66,6 @@ Proposal on the table (not yet decided): test access once at the start, print a 
 | Full Administrator limit | 5 | `Test-SctAdministrator -MaxFullAdministrators` |
 | Support warning window | 90 days | `Test-SctSiteVersion -WarnDays` |
 | Priority rule | See above | `$script:SctCheckTable` |
-| Status words | Pass, Warning, Fail, Info, Error | `New-SctResult` |
+| Site server disk limits | Warning below 15% free, Fail below 5% | `Test-SctSiteServerDisk -WarnPercent -FailPercent` |
+| Status words | Pass, Warning, Fail, Info, Error, Skipped | `New-SctResult` |
 | One module file | `SccmToolkit.psm1` holds everything | May need splitting into one file per check as it grows |

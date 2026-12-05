@@ -20,6 +20,8 @@ BeforeDiscovery {
 
 Describe 'Configuration Manager site assessment' {
     It '<Id> <Name>' -ForEach $script:results {
+        # A check that could not run for lack of access shows as skipped, not as failed.
+        if ($_.Status -eq 'Skipped') { Set-ItResult -Skipped -Because $_.Summary; return }
         $_.Status | Should -BeIn @('Pass', 'Info') -Because $_.Summary
     }
 }
