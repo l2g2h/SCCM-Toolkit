@@ -2,7 +2,7 @@
 
 Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
 
-Status: first trial. Twenty checks. Unit tested with made-up data; not yet run against a live site.
+Status: first trial. Twenty-four checks. Unit tested with made-up data; not yet run against a live site.
 
 ## What it does
 
@@ -30,6 +30,10 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 | SCT.SEC.002 | Boot images have command support off | Boot images |
 | SCT.SEC.003 | Administrative users | Administrative users and their roles |
 | SCT.SEC.004 | Forests managed by the hierarchy | Forest records (unconfirmed) |
+| SCT.OPS.001 | Site components are healthy | Component status since midnight |
+| SCT.OPS.002 | Site system roles are healthy | Site system status |
+| SCT.OPS.003 | Software update synchronization succeeds | Synchronization status |
+| SCT.OPS.004 | Boundaries belong to a boundary group | Boundaries |
 
 ## Requirements
 

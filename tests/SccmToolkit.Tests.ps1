@@ -444,3 +444,62 @@ Describe 'Test-SctForest' {
         $r.Summary | Should -Match 'several forests'
     }
 }
+
+Describe 'Test-SctComponentStatus' {
+    It 'fails when a component is critical and names it' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_WSUS_SYNC_MANAGER'; MachineName = 'CM01'; Status = 2 }
+            [pscustomobject]@{ ComponentName = 'SMS_MP_CONTROL_MANAGER'; MachineName = 'CM01'; Status = 1 }
+            [pscustomobject]@{ ComponentName = 'SMS_EXECUTIVE'; MachineName = 'CM01'; Status = 0 }
+        }
+        $r = Test-SctComponentStatus -SiteCode CON
+        $r.Status | Should -Be 'Fail'
+        $r.Data.Critical | Should -Be 1
+        $r.Data.Names | Should -Be @('SMS_WSUS_SYNC_MANAGER')
+    }
+    It 'passes when every component is OK' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ComponentName = 'SMS_EXECUTIVE'; MachineName = 'CM01'; Status = 0 } }
+        (Test-SctComponentStatus -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'returns Error when nothing is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctComponentStatus -SiteCode CON).Status | Should -Be 'Error'
+    }
+}
+
+Describe 'Test-SctSiteSystemStatus' {
+    It 'warns when a role is in warning' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ Role = 'Management point'; SiteSystem = 'x'; Status = 1 }
+            [pscustomobject]@{ Role = 'Distribution point'; SiteSystem = 'x'; Status = 0 }
+        }
+        (Test-SctSiteSystemStatus -SiteCode CON).Status | Should -Be 'Warning'
+    }
+}
+
+Describe 'Test-SctUpdateSync' {
+    It 'fails on a failed synchronization' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ WSUSServerName = 'CM01'; LastSyncState = 6703; LastSyncErrorCode = 5 } }
+        (Test-SctUpdateSync -SiteCode CON).Status | Should -Be 'Fail'
+    }
+    It 'passes on success' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ WSUSServerName = 'CM01'; LastSyncState = 6702; LastSyncErrorCode = 0 } }
+        (Test-SctUpdateSync -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'reports Info when the site has no status' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctUpdateSync -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
+
+Describe 'Test-SctBoundaryWithoutGroup' {
+    It 'warns about boundaries in no group' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ BoundaryID = 1; GroupCount = 0 }
+            [pscustomobject]@{ BoundaryID = 2; GroupCount = 2 }
+        }
+        $r = Test-SctBoundaryWithoutGroup -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.WithoutGroup | Should -Be 1
+    }
+}
