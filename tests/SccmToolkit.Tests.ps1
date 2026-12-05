@@ -119,7 +119,8 @@ Describe 'Invoke-SctAssessment' {
     It 'returns one row per check and turns a failed read into an Error row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access denied' }
         $rows = @(Invoke-SctAssessment -SiteCode CON)
-        $rows.Count | Should -Be 9
+        $rows.Count | Should -Be (Get-SctCheck).Count
+        $rows[0].Priority | Should -Not -BeNullOrEmpty
         ($rows | Where-Object { $_.Status -ne 'Error' }).Count | Should -Be 0
     }
 }
@@ -213,5 +214,85 @@ Describe 'Test-SctSiteBackupTask' {
     It 'returns Error when the task is not found' {
         Mock -ModuleName SccmToolkit Get-SctCimData { }
         (Test-SctSiteBackupTask -SiteCode CON).Status | Should -Be 'Error'
+    }
+}
+
+Describe 'Result rows' {
+    It 'carry the priority and data source from the check table' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ClientsTotal = 10; ClientsActive = 10; ClientsInactive = 0 } }
+        $r = Test-SctInactiveClient -SiteCode CON
+        $r.Priority | Should -Be 'Medium'
+        $r.DataSource | Should -Be 'Documented'
+    }
+    It 'every check in the table names a command the module exports' {
+        foreach ($check in Get-SctCheck) {
+            Get-Command -Module SccmToolkit -Name $check.Command -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
+            $check.Priority | Should -BeIn @('High', 'Medium', 'Low')
+        }
+    }
+}
+
+Describe 'Test-SctClientPushAccount' {
+    It 'passes when no account is configured' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ PropertyListName = 'Reserved2'; Values = @() } }
+        (Test-SctClientPushAccount -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'warns and lists each account once' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PropertyListName = 'Reserved2'; Values = @('CONTOSO\svc-push', 'CONTOSO\svc-push2') }
+            [pscustomobject]@{ PropertyListName = 'Reserved2'; Values = @('CONTOSO\svc-push') }
+        }
+        $r = Test-SctClientPushAccount -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.Count | Should -Be 2
+        $r.DataSource | Should -Be 'Undocumented'
+    }
+}
+
+Describe 'Test-SctNetworkAccessAccount' {
+    It 'passes when the list is empty' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ClientComponentName = 'Software Distribution'; PropLists = @([pscustomobject]@{ PropertyListName = 'Network Access User Names'; Values = @() }) }
+        }
+        (Test-SctNetworkAccessAccount -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'warns when an account is configured' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ClientComponentName = 'Software Distribution'; PropLists = @(
+                    [pscustomobject]@{ PropertyListName = 'Other'; Values = @('x') }
+                    [pscustomobject]@{ PropertyListName = 'Network Access User Names'; Values = @('CONTOSO\svc-naa') }) }
+        }
+        $r = Test-SctNetworkAccessAccount -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.Count | Should -Be 1
+    }
+    It 'returns Error when the component is missing' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctNetworkAccessAccount -SiteCode CON).Status | Should -Be 'Error'
+    }
+}
+
+Describe 'Test-SctDiscoveryMethod' {
+    It 'lists enabled and disabled methods' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'ACTIVE' }) }
+            [pscustomobject]@{ ComponentName = 'SMS_AD_USER_DISCOVERY_AGENT'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'INACTIVE' }) }
+            [pscustomobject]@{ ComponentName = 'SMS_SOMETHING_ELSE_DISCOVERY'; Props = @() }
+        }
+        $r = Test-SctDiscoveryMethod -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Summary | Should -Match 'Active Directory System Discovery'
+        $r.Summary | Should -Not -Match 'User Discovery'
+    }
+    It 'says so when nothing is enabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ComponentName = 'SMS_NETWORK_DISCOVERY'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'INACTIVE' }) }
+        }
+        (Test-SctDiscoveryMethod -SiteCode CON).Summary | Should -Match 'No Active Directory or network discovery'
+    }
+    It 'returns Error when no discovery component is returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctDiscoveryMethod -SiteCode CON).Status | Should -Be 'Error'
     }
 }
