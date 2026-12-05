@@ -1,6 +1,6 @@
 @{
     RootModule           = 'SccmToolkit.psm1'
-    ModuleVersion        = '0.3.0'
+    ModuleVersion        = '0.4.0'
     GUID                 = '6f0f3a52-8f7e-4a3d-9c57-2b1d4e9a7c10'
     Author               = 'SCCM-Toolkit contributors'
     Copyright            = '(c) SCCM-Toolkit contributors. MIT License.'
@@ -21,6 +21,10 @@
         'Test-SctClientPushAccount'
         'Test-SctNetworkAccessAccount'
         'Test-SctDiscoveryMethod'
+        'Test-SctCoMgmtWorkload'
+        'Test-SctCoManagedDevice'
+        'Test-SctDeviceJoinState'
+        'Test-SctCloudManagementGateway'
         'Get-SctCheck'
         'Get-SctSiteCode'
         'Get-SctSupportTable'
