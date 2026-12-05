@@ -1,0 +1,169 @@
+# Using the toolkit
+
+## What you need
+
+| Need | Detail |
+|---|---|
+| PowerShell | Windows PowerShell 5.1 (on every Windows Server) or PowerShell 7. Nothing else has to be installed to run the checks. |
+| Where to run | On the site server, or on any Windows machine that can reach the server hosting the SMS Provider. |
+| Network, if remote | WinRM to the SMS Provider server (CIM uses WS-Management by default). Running on the server itself needs no WinRM. |
+| Access | A Configuration Manager administrative user that can read the site. The intent is that the built-in **Read-only Analyst** role is enough. This is **not yet confirmed**; if a check returns `Error` with an access message, note which one and try a broader role. |
+| Pester 5 | Only if you want the run shown as Pester tests. Optional. |
+
+The module makes no changes. It sends `SELECT` queries only.
+
+## Get it
+
+Download or clone https://github.com/l2g2h/SCCM-Toolkit and copy the folder to the machine you will run from. It is not yet published to the PowerShell Gallery.
+
+If Windows blocks the files because they were downloaded: `Get-ChildItem -Recurse | Unblock-File`. If scripts are not allowed to run in this session: `Set-ExecutionPolicy -Scope Process RemoteSigned`.
+
+## Run it
+
+On the site server:
+
+```powershell
+cd <folder you copied>
+Import-Module .\src\SccmToolkit\SccmToolkit.psd1
+Invoke-SctAssessment | Format-Table Id, Priority, Status, Summary -AutoSize
+```
+
+From another machine:
+
+```powershell
+Invoke-SctAssessment -SiteServer cm01.contoso.com | Format-Table Id, Priority, Status, Summary -AutoSize
+```
+
+With another account:
+
+```powershell
+$session = New-CimSession -ComputerName cm01.contoso.com -Credential (Get-Credential)
+Invoke-SctAssessment -CimSession $session -SiteServer cm01.contoso.com
+```
+
+The site code is found automatically. Give `-SiteCode CON` to skip the lookup or to pick one site on a server that serves several.
+
+Useful views:
+
+```powershell
+$results = Invoke-SctAssessment
+
+# Only what needs attention
+$results | Where-Object Status -in Fail, Warning, Error | Format-List Id, Name, Status, Summary
+
+# Everything, with the numbers behind each finding
+$results | Format-List Id, Priority, Status, Summary, Data
+
+# One check by itself
+Test-SctClientPush -SiteCode CON | Format-List *
+```
+
+## Keep it, report it, compare it
+
+```powershell
+$results | Export-SctResult -Path .\run-2026-12-04.json          # keep the run
+$results | Export-SctHtmlReport -Path .\assessment.html -Title 'Contoso assessment'   # one page to read or send
+
+# Later: what changed since the first run?
+$before = Import-SctResult .\run-2026-12-04.json
+$after  = Invoke-SctAssessment
+Compare-SctResult -Reference $before -Difference $after | Where-Object Change -ne Unchanged
+```
+
+`Compare-SctResult` compares the **status** of each check. A count that moved while the status stayed the same shows as `Unchanged`; look at `Data` in the two files for the numbers.
+
+## Run it as Pester tests (optional)
+
+```powershell
+$container = New-PesterContainer -Path .\checks\Site.Assessment.Tests.ps1 -Data @{ SiteServer = 'cm01.contoso.com' }
+Invoke-Pester -Container $container -Output Detailed
+```
+
+Each check becomes one test. `Pass` and `Info` count as passed; `Warning`, `Fail` and `Error` count as failed, with the summary as the reason.
+
+## The result row
+
+Every check returns one object with these properties:
+
+| Property | What it holds |
+|---|---|
+| `Id` | `SCT.<AREA>.<nnn>`, for example `SCT.CLIENT.001`. Stable: saved runs are compared by it. |
+| `Name` | Short name, worded as the good state |
+| `Area` | Group heading (Site, Co-management, Client deployment, Security, Site operations, ...) |
+| `Priority` | `High`, `Medium` or `Low`. See below |
+| `Status` | `Pass`, `Warning`, `Fail`, `Info` or `Error`. See below |
+| `Summary` | One or two plain sentences: what was found and why it matters |
+| `SiteCode` | The site the row is about |
+| `Source` | The Microsoft Learn page behind the check |
+| `DataSource` | `Documented` or `Undocumented`: whether Microsoft documents what the check reads |
+| `Data` | The numbers and names behind the summary, as an object |
+| `CheckedAt` | When the check ran |
+
+### What the status words mean
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `Pass` | Looked, found nothing to do | Nothing |
+| `Warning` | Needs a decision or cleanup before or during the migration | Read the summary; plan it |
+| `Fail` | Broken or out of support right now | Fix before relying on the site |
+| `Info` | A count or a fact, with no judgement (how many applications, which discovery methods are on) | Use it for sizing and planning |
+| `Error` | The check could not read what it needs: no access, the data is missing, or this site's layout differs from what the check expects | Not a finding about the site. Note the message; it usually means access, or a check that needs correcting |
+
+### What the priority words mean
+
+| Priority | Meaning |
+|---|---|
+| `High` | Microsoft documents it as something that blocks or breaks a cutover, or it is a known attack path against Configuration Manager |
+| `Medium` | Needs a replacement or cleanup decision |
+| `Low` | Context |
+
+Priority is about the check, not the finding: a High check that passes is still listed as High.
+
+### "Unconfirmed data source"
+
+Half of the checks read site settings that Microsoft does not document (the site control data, the co-management state). Their class and property names came from general knowledge of the product and from what community tools read. They are marked `DataSource = Undocumented`, and the HTML report shows "(unconfirmed data source)" next to them. Until a check has been compared with the console on a live site, treat its result as a pointer to look, not as a fact. [07-status-and-roadmap.md](07-status-and-roadmap.md) lists exactly what is unconfirmed.
+
+## The files that come out
+
+| File | Made by | Contains | Safe to share publicly? |
+|---|---|---|---|
+| `*.json` | `Export-SctResult` | Tool name, module version, time, and every result row with its `Data` | **No.** Server names, site code, sometimes account names |
+| `*.html` | `Export-SctHtmlReport` | One self-contained page: counts per status, then a table, findings first. No scripts, no external files | **No.** Same reason |
+
+Keep both out of GitHub, issues and pull requests. When reporting a problem with a check, replace names with Contoso-style placeholders first.
+
+## Checking the answers against the console
+
+For the first run on any site, compare each result with what the console shows:
+
+| Check | Where to look in the console |
+|---|---|
+| SCT.SITE.001 | Administration > Site Configuration > Sites (version, build) |
+| SCT.SITE.002 | Administration > Sites > Site Maintenance > Backup Site Server |
+| SCT.COMGMT.* | Administration > Cloud Services > Cloud Attach (properties: Enablement, Workloads) |
+| SCT.CLOUD.001 | Administration > Cloud Services > Cloud Management Gateway |
+| SCT.CLIENT.001, .003 | Administration > Sites > Client Installation Settings > Client Push Installation (General and Accounts tabs) |
+| SCT.ACCT.001 | Administration > Sites > Configure Site Components > Software Distribution > Network access account |
+| SCT.DISC.001 | Administration > Hierarchy Configuration > Discovery Methods |
+| SCT.CLIENT.002 | Monitoring > Client Status |
+| SCT.SUP.001, SCT.OPS.003 | Administration > Servers and Site System Roles; Monitoring > Software Update Point Synchronization Status |
+| SCT.REPL.001, .003 | Software Library > Applications; Operating Systems > Task Sequences |
+| SCT.OPS.001, .002 | Monitoring > System Status > Component Status, Site Status |
+| SCT.OPS.004 | Administration > Hierarchy Configuration > Boundaries (Group Count column) |
+| SCT.SEC.001 | Administration > Distribution Points > properties > PXE tab |
+| SCT.SEC.002 | Software Library > Operating Systems > Boot Images > properties > Customization |
+| SCT.SEC.003 | Administration > Security > Administrative Users |
+| SCT.SEC.004 | Administration > Hierarchy Configuration > Active Directory Forests |
+
+Console paths are from general knowledge of the product and may differ slightly by version.
+
+## When something goes wrong
+
+| What you see | Likely cause |
+|---|---|
+| `No SMS Provider found on '<server>'` | The server does not host the SMS Provider. Use the server that does (often the site server). |
+| Every check is `Error` with an access or "Invalid namespace" message | The account has no rights on the site, or the site code is wrong |
+| Every check is `Error` with a WinRM message | Remote run without WinRM access. Run on the server itself, or enable WinRM |
+| One check is `Error`: "... was not found in the site control data" | That check expects a name this site does not have. This is exactly the information needed to correct an unconfirmed check; please report it (with names replaced) |
+| `Test-SctClientOperatingSystem` is slow | It reads one row per client. Expected on large sites |
+| A build "is newer than this module's support table" | The support table needs a new row. See [04-maintaining.md](04-maintaining.md#keep-the-support-table-current) |

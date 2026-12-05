@@ -1,7 +1,36 @@
 # SccmToolkit - read-only assessment checks for a Configuration Manager site.
 # MIT License. See LICENSE in the repository root.
 # Works in Windows PowerShell 5.1 and PowerShell 7. Reads the SMS Provider over CIM. Changes nothing.
+#
+# WHAT THIS FILE IS
+#   The whole module. One file on purpose, so it can be read top to bottom and copied to a site server.
+#   Full documentation is in the docs folder of the repository; start with docs/README.md.
+#
+# HOW IT IS LAID OUT (top to bottom)
+#   1. Tables      $script:SctSupportTable (versions and support dates), $script:SctCheckTable (every check).
+#   2. Plumbing    Get-SctCimData (the only function that reads a site), New-SctResult (the result row).
+#   3. Helpers     Get-SctSupportTable, Get-SctSiteCode, ConvertFrom-SctCoMgmtWorkloadFlag.
+#   4. Checks      One Test-Sct* function per check. Each reads, decides, and returns one result row.
+#   5. Runner      Invoke-SctAssessment (runs the check table), Get-SctCheck (lists it).
+#   6. Output      Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport.
+#   7. Exports     Export-ModuleMember at the bottom. A new public function must be added there AND to
+#                  FunctionsToExport in SccmToolkit.psd1.
+#
+# RULES FOR ANYONE CHANGING THIS FILE (the reasons are in docs/04-maintaining.md)
+#   - Read-only. Checks send SELECT queries through Get-SctCimData and nothing else. No Set-, Invoke-CimMethod,
+#     Remove- or registry writes. Scripts that change things belong in a separate place, not in this module.
+#   - Must run in Windows PowerShell 5.1: no ternary operator, no ??, no ?., no && or ||, no -Parallel,
+#     no Get-WmiObject (gone in 7). Keep the file plain ASCII; 5.1 misreads UTF-8 without a byte order mark.
+#   - Wrap anything that may be one item or none in @( ) before using .Count. Strict mode is on, and in 5.1 a
+#     single object has no Count.
+#   - No customer, person, tenant, server or domain names anywhere, including comments and tests. Examples
+#     use Contoso.
+#   - Do not paste code from other projects unless their licence allows it and the notice is kept. Most checks
+#     here re-implement an idea in new code; see docs/06-sources-and-licences.md.
+#   - A check that reads something Microsoft does not document is marked DataSource = 'Undocumented' in the
+#     check table and says NOT VERIFIED in its help until someone has compared it with a live site.
 
+# Strict mode makes a mistyped variable or property an error instead of a silent empty value.
 Set-StrictMode -Version 2.0
 
 # Source: https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions
@@ -19,7 +48,13 @@ $script:SctSupportTable = @(
     [pscustomobject]@{ Build = 9088; Version = '2207'; SupportEnd = [datetime]'2024-02-12' }
 )
 
-# Every check, in run order. Priority follows the project's check list:
+# Every check, in run order. This table is the single list of what exists: Invoke-SctAssessment runs it,
+# Get-SctCheck returns it, and New-SctResult looks Priority and DataSource up in it by Id.
+# To add a check: write the Test-Sct* function, add ONE row here, export the function (bottom of this file
+# and the .psd1), add unit tests, add a line to docs/03-checks.md and CHANGELOG.md.
+# Id format: SCT.<AREA>.<nnn>. Numbers follow the project's check list, so gaps are normal (001, 002, 005).
+# Never reuse or renumber an Id: saved runs are compared by Id.
+# Priority follows the project's check list:
 # High = Microsoft documents it as blocking a cutover, or it is a known attack path; Medium = needs a
 # replacement or cleanup decision; Low = context. DataSource says whether Microsoft documents what the check
 # reads. 'Undocumented' checks need confirming against a live site.
@@ -54,6 +89,25 @@ function Get-SctCimData {
     <#
     .SYNOPSIS
     The single place where the module reads from a site. Unit tests replace this function.
+    .DESCRIPTION
+    Every check gets its data through this function and nowhere else. That is what keeps the module read-only
+    (it only ever calls Get-CimInstance with a SELECT query) and what makes the checks testable without a site:
+    the unit tests mock this one function and hand back made-up rows.
+
+    Internal: not exported. When you write a new check, call this; never call Get-CimInstance or Get-WmiObject
+    directly. Get-WmiObject does not exist in PowerShell 7.
+    .PARAMETER Query
+    A WQL SELECT statement.
+    .PARAMETER SiteCode
+    Site code. Used to build the namespace root\sms\site_<code> when -Namespace is not given.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. localhost, "." and this computer's own name are read locally, without WinRM.
+    .PARAMETER Namespace
+    Full WMI namespace. Only needed outside the site namespace (Get-SctSiteCode reads root\sms).
+    .PARAMETER CimSession
+    An existing CIM session. When given, it wins over -SiteServer.
+    .NOTES
+    Errors are not caught here (ErrorAction Stop). Invoke-SctAssessment catches them and turns them into an Error row.
     #>
     [CmdletBinding()]
     param(
@@ -63,6 +117,7 @@ function Get-SctCimData {
         [string] $Namespace,
         $CimSession
     )
+    # Site data lives in root\sms\site_<code>. Only the provider lookup reads another namespace.
     if (-not $Namespace) {
         if (-not $SiteCode) { throw 'SiteCode is required when no Namespace is given.' }
         $Namespace = 'root\sms\site_{0}' -f $SiteCode
@@ -71,6 +126,7 @@ function Get-SctCimData {
     if ($CimSession) {
         $cimParams['CimSession'] = $CimSession
     }
+    # A local read needs no WinRM. Passing -ComputerName, even with this computer's own name, would.
     elseif ($SiteServer -and $SiteServer -notin @('localhost', '.', $env:COMPUTERNAME)) {
         $cimParams['ComputerName'] = $SiteServer
     }
@@ -78,6 +134,35 @@ function Get-SctCimData {
 }
 
 function New-SctResult {
+    <#
+    .SYNOPSIS
+    Builds the standard result row that every check returns.
+    .DESCRIPTION
+    One row per check, always with the same properties, so results can be saved, compared and reported without
+    knowing which check made them. Priority and DataSource are not passed in: they are looked up by Id in
+    $script:SctCheckTable, so they are set in exactly one place.
+
+    Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
+    out of support now. Info = a count or a fact, no judgement. Error = the check could not read what it needs.
+
+    Internal: not exported.
+    .PARAMETER Id
+    Check Id, SCT.<AREA>.<nnn>. Must match a row in $script:SctCheckTable.
+    .PARAMETER Name
+    Short name, worded as the good state ("Automatic client push is off").
+    .PARAMETER Area
+    Heading the check is grouped under in reports.
+    .PARAMETER Status
+    Pass, Warning, Fail, Info or Error.
+    .PARAMETER Summary
+    One or two plain sentences: what was found and why it matters.
+    .PARAMETER SiteCode
+    Site the row is about.
+    .PARAMETER Source
+    Microsoft Learn page that backs the check.
+    .PARAMETER Data
+    The numbers or names behind the summary, as an object. Saved with the row.
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string] $Id,
@@ -89,11 +174,12 @@ function New-SctResult {
         [string] $Source,
         $Data
     )
+    # Priority and DataSource come from the check table, not from the caller, so they cannot drift apart.
     $meta = $script:SctCheckTable | Where-Object { $_.Id -eq $Id } | Select-Object -First 1
     $priority = $null; $dataSource = $null
     if ($meta) { $priority = $meta.Priority; $dataSource = $meta.DataSource }
     [pscustomobject]@{
-        PSTypeName = 'SccmToolkit.Result'
+        PSTypeName = 'SccmToolkit.Result'   # type name, so a format file can be added later
         Id         = $Id
         Name       = $Name
         Area       = $Area
@@ -112,6 +198,14 @@ function Get-SctSupportTable {
     <#
     .SYNOPSIS
     Returns the Configuration Manager version and support end date table the module uses.
+    .DESCRIPTION
+    The table is a hand-kept copy of Microsoft's list (build number, version name, support end date). It is the
+    one part of the module that goes stale by itself: add a row at the top of $script:SctSupportTable each time
+    Microsoft releases a version. See docs/04-maintaining.md.
+    .EXAMPLE
+    Get-SctSupportTable | Format-Table
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions
     #>
     [CmdletBinding()]
     param()
@@ -122,6 +216,15 @@ function Get-SctSiteCode {
     <#
     .SYNOPSIS
     Finds the site code served by the SMS Provider on a server.
+    .DESCRIPTION
+    Reads SMS_ProviderLocation in root\sms and returns the site code of the provider for the local site, or the
+    first one listed. Throws when the server has no SMS Provider.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Get-SctSiteCode -SiteServer cm01.contoso.com
     #>
     [CmdletBinding()]
     param(
@@ -130,6 +233,7 @@ function Get-SctSiteCode {
     )
     $rows = @(Get-SctCimData -Namespace 'root\sms' -SiteServer $SiteServer -CimSession $CimSession `
             -Query 'SELECT SiteCode, ProviderForLocalSite FROM SMS_ProviderLocation')
+    # A server can list providers for several sites; prefer the one for its own site.
     $local = @($rows | Where-Object { $_.ProviderForLocalSite })
     if ($local.Count -gt 0) { return [string]$local[0].SiteCode }
     if ($rows.Count -gt 0) { return [string]$rows[0].SiteCode }
@@ -140,11 +244,24 @@ function ConvertFrom-SctCoMgmtWorkloadFlag {
     <#
     .SYNOPSIS
     Turns a co-management workload number into the list of workloads it stands for.
+    .DESCRIPTION
+    Co-management stores the switched workloads as one number, each workload being one bit:
+    2 compliance policies, 4 resource access policies, 8 device configuration, 16 Windows Update policies,
+    32 Endpoint Protection, 64 client apps, 128 Office Click-to-Run apps. 254 means all seven.
+    Returns an array of names (empty for 0 or 1).
+    .PARAMETER Value
+    The workload number.
+    .EXAMPLE
+    ConvertFrom-SctCoMgmtWorkloadFlag -Value 18   # Compliance policies, Windows Update policies
     .NOTES
-    Flag values as listed in https://learn.microsoft.com/troubleshoot/mem/intune/comanage-configmgr/troubleshoot-co-management-workloads (to confirm against a live site)
+    NOT VERIFIED against a live site. The values are as listed on the Microsoft page below.
+    .LINK
+    https://learn.microsoft.com/troubleshoot/mem/intune/comanage-configmgr/troubleshoot-co-management-workloads
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][int] $Value)
+    # An array of pairs, not [ordered]@{}: an ordered dictionary with integer keys is indexed by position,
+    # which gave wrong answers in an early version.
     $map = @(
         @{ Flag = 2; Name = 'Compliance policies' }
         @{ Flag = 4; Name = 'Resource access policies' }
@@ -158,13 +275,36 @@ function ConvertFrom-SctCoMgmtWorkloadFlag {
     foreach ($entry in $map) {
         if (($Value -band $entry.Flag) -eq $entry.Flag) { $names += $entry.Name }
     }
-    , $names
+    , $names   # the leading comma keeps an empty or one-item result an array
 }
 
 function Test-SctSiteVersion {
     <#
     .SYNOPSIS
     Reads the site version and reports whether Microsoft still supports it.
+    .DESCRIPTION
+    Check SCT.SITE.001.
+    READS: SMS_Site (Version, BuildNumber) for the site.
+    DECIDES: looks the build number up in the support table (Get-SctSupportTable). Fail = past its support end
+    date, or an old build that is not in the table. Warning = support ends within -WarnDays. Pass = supported.
+    Info = the build is newer than the table (update the table). Error = the site was not returned.
+    WHY: an unsupported site no longer gets security or quality fixes from Microsoft.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER WarnDays
+    Days before the support end date at which the check starts to warn. Default 90: this toolkit's convention, not a Microsoft number.
+    .PARAMETER AsOf
+    Date to judge against. Default: today. Exists so tests give the same answer on any day.
+    .EXAMPLE
+    Test-SctSiteVersion -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions
     #>
     [CmdletBinding()]
     param(
@@ -182,11 +322,13 @@ function Test-SctSiteVersion {
         return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
             -Summary "Site '$SiteCode' was not returned by the SMS Provider."
     }
+    # Match on the build number (9141), not the version text (5.00.9141.1000): hotfixes change the text.
     $build = [int]$site.BuildNumber
     $table = Get-SctSupportTable
     $row = $table | Where-Object { $_.Build -eq $build } | Select-Object -First 1
     $data = [pscustomobject]@{ Version = [string]$site.Version; Build = $build; Release = $null; SupportEnd = $null; DaysLeft = $null }
     if (-not $row) {
+        # Unknown build: newer than the table means the table is stale (Info); older means long unsupported (Fail).
         $newest = ($table | Measure-Object -Property Build -Maximum).Maximum
         if ($build -gt $newest) {
             return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
@@ -214,8 +356,27 @@ function Test-SctCoManagement {
     <#
     .SYNOPSIS
     Reports whether co-management is configured at the site.
+    .DESCRIPTION
+    Check SCT.COMGMT.001.
+    READS: SMS_ConfigurationPolicy rows whose name starts with CoMgmtSettings (CoMgmtSettingsProd is production;
+    the others are pilot policies) and whether each is assigned.
+    DECIDES: always Info. Says not configured, configured for production, or policies exist but production is not assigned.
+    WHY: co-management is the bridge to Intune; everything else in a move to Intune builds on it.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctCoManagement -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Reads the co-management configuration policies. Workload slider positions are not read yet.
+    NOT VERIFIED: the policy names are not documented by Microsoft. Returns little until a tenant is attached.
+    Workload slider positions are read by Test-SctCoMgmtWorkload.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/comanage/how-to-enable
     #>
     [CmdletBinding()]
     param(
@@ -230,6 +391,7 @@ function Test-SctCoManagement {
     $data = @($policies | ForEach-Object {
             [pscustomobject]@{ Policy = [string]$_.LocalizedDisplayName; IsAssigned = [bool]$_.IsAssigned }
         })
+    # CoMgmtSettingsProd is the production policy; any other CoMgmtSettings* policy is a pilot.
     $prod = $data | Where-Object { $_.Policy -eq 'CoMgmtSettingsProd' } | Select-Object -First 1
     if ($data.Count -eq 0) {
         return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
@@ -249,6 +411,28 @@ function Test-SctClientPush {
     <#
     .SYNOPSIS
     Reports whether automatic site-wide client push is on and whether it may fall back to NTLM.
+    .DESCRIPTION
+    Check SCT.CLIENT.001.
+    READS: SMS_SCI_SCProperty for item type SMS_DISCOVERY_DATA_MANAGER: property SETTINGS (Value1 = Active means
+    automatic push is on) and ENABLEKERBEROSCHECK (Value 3 = Kerberos only; anything else allows NTLM fallback).
+    DECIDES: Warning when automatic push is on, or when NTLM fallback is allowed. Pass otherwise. Error when the
+    setting is not found.
+    WHY: automatic push reinstalls clients you remove during a cutover, and push with NTLM fallback is a known
+    way to capture and relay the push account's credentials.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctClientPush -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: both property names and the value 3 are not documented by Microsoft.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation
     #>
     [CmdletBinding()]
     param(
@@ -266,6 +450,8 @@ function Test-SctClientPush {
         return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
             -Summary 'The client push setting was not found in the site control data.'
     }
+    # NOT VERIFIED on a live site: 'Active' and the value 3 (Kerberos only) are what this check expects.
+    # $ntlmFallback stays $null (unknown) when the property is missing.
     $autoPush = ([string]$settings.Value1 -eq 'Active')
     $ntlmFallback = $null
     if ($kerberos) { $ntlmFallback = ([int]$kerberos.Value -ne 3) }
@@ -286,8 +472,28 @@ function Test-SctInactiveClient {
     <#
     .SYNOPSIS
     Reports the share of clients in All Systems that the site counts as inactive.
-    .NOTES
-    The limit is this toolkit's convention, not a Microsoft limit. Change it with -MaxInactivePercent.
+    .DESCRIPTION
+    Check SCT.CLIENT.002.
+    READS: SMS_CH_SummaryCurrent for one collection (ClientsTotal, ClientsInactive).
+    DECIDES: Warning when the inactive share is above -MaxInactivePercent. Pass otherwise. Info when the site has
+    no clients. Error when no summary row exists.
+    WHY: inactive clients are devices nobody is managing; in a migration they are the ones that get left behind.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER MaxInactivePercent
+    Limit in percent. Default 10: this toolkit's convention, not a Microsoft limit.
+    .PARAMETER CollectionId
+    Collection to read. Default SMS00001 (All Systems).
+    .EXAMPLE
+    Test-SctInactiveClient -SiteCode CON -MaxInactivePercent 5
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/core/clients/status/sms_ch_summarycurrent-server-wmi-class
     #>
     [CmdletBinding()]
     param(
@@ -306,6 +512,7 @@ function Test-SctInactiveClient {
             -Summary "No client summary was returned for collection $CollectionId."
     }
     $total = [int]$row.ClientsTotal; $inactive = [int]$row.ClientsInactive
+    # No clients: report it as a fact and avoid dividing by zero.
     if ($total -eq 0) {
         return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source `
             -Data ([pscustomobject]@{ Total = 0; Inactive = 0; InactivePercent = 0 }) -Summary 'The site reports no clients.'
@@ -321,6 +528,26 @@ function Test-SctClientOperatingSystem {
     <#
     .SYNOPSIS
     Counts clients by server and workstation operating systems.
+    .DESCRIPTION
+    Check SCT.CLIENT.006.
+    READS: SMS_R_System where Client = 1 (OperatingSystemNameandVersion).
+    DECIDES: always Info. Counts records whose operating system text contains "Server" or "Workstation"; the rest are "other".
+    WHY: Intune does not manage Windows Server in production, so servers need their own plan before a site is removed.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctClientOperatingSystem -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: that the text always contains "Server" or "Workstation". A large "other" count means the match needs work.
+    Reads one row per client, so it is the slowest check on a large site.
+    .LINK
+    https://learn.microsoft.com/azure/azure-arc/servers/modernize-server-management
     #>
     [CmdletBinding()]
     param(
@@ -333,6 +560,7 @@ function Test-SctClientOperatingSystem {
     $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query 'SELECT ResourceId, OperatingSystemNameandVersion FROM SMS_R_System WHERE Client = 1')
     $total = $rows.Count
+    # The text looks like "Microsoft Windows NT Server 10.0" or "... Workstation 10.0" (NOT VERIFIED).
     $servers = @($rows | Where-Object { [string]$_.OperatingSystemNameandVersion -match 'Server' }).Count
     $workstations = @($rows | Where-Object { [string]$_.OperatingSystemNameandVersion -match 'Workstation' }).Count
     $data = [pscustomobject]@{ Total = $total; Workstations = $workstations; Servers = $servers; Other = ($total - $servers - $workstations) }
@@ -349,6 +577,24 @@ function Test-SctApplication {
     <#
     .SYNOPSIS
     Counts applications, and how many are deployed, retired or superseded.
+    .DESCRIPTION
+    Check SCT.REPL.001.
+    READS: SMS_Application where IsLatest = 1 (IsDeployed, IsExpired, IsSuperseded, NumberOfDeploymentTypes).
+    DECIDES: always Info, with the counts.
+    WHY: every deployed application has to be rebuilt in Intune (usually as a Win32 app). The deployed count is
+    the size of that job; retired and superseded ones usually do not need to move.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctApplication -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/intune/app-management/deployment/win32
     #>
     [CmdletBinding()]
     param(
@@ -360,6 +606,7 @@ function Test-SctApplication {
     $source = 'https://learn.microsoft.com/intune/app-management/deployment/win32'
     $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query 'SELECT CI_ID, IsDeployed, IsExpired, IsSuperseded, NumberOfDeploymentTypes FROM SMS_Application WHERE IsLatest = 1')
+    # IsLatest = 1 skips older revisions of the same application. IsExpired is what the console calls Retired.
     $deploymentTypes = 0
     foreach ($row in $rows) { $deploymentTypes += [int]$row.NumberOfDeploymentTypes }
     $data = [pscustomobject]@{
@@ -377,6 +624,24 @@ function Test-SctTaskSequence {
     <#
     .SYNOPSIS
     Counts task sequences, and how many deploy an operating system.
+    .DESCRIPTION
+    Check SCT.REPL.003.
+    READS: SMS_TaskSequencePackage (BootImageID).
+    DECIDES: always Info. A task sequence with a boot image is counted as operating system deployment.
+    WHY: task sequences have no direct Intune equivalent; operating system deployment moves to Windows Autopilot
+    and the others to apps or scripts.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctTaskSequence -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/autopilot/tutorial/autopilot-scenarios
     #>
     [CmdletBinding()]
     param(
@@ -388,6 +653,7 @@ function Test-SctTaskSequence {
     $source = 'https://learn.microsoft.com/autopilot/tutorial/autopilot-scenarios'
     $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query 'SELECT PackageID, BootImageID FROM SMS_TaskSequencePackage')
+    # A task sequence that references a boot image is taken to deploy an operating system.
     $withBootImage = @($rows | Where-Object { [string]$_.BootImageID }).Count
     $data = [pscustomobject]@{ Total = $rows.Count; WithBootImage = $withBootImage; WithoutBootImage = ($rows.Count - $withBootImage) }
     $summary = "$($data.Total) task sequences: $withBootImage use a boot image (operating system deployment), $($data.WithoutBootImage) do not."
@@ -399,6 +665,26 @@ function Test-SctSoftwareUpdatePoint {
     <#
     .SYNOPSIS
     Reports whether the site has software update points.
+    .DESCRIPTION
+    Check SCT.SUP.001.
+    READS: SMS_SystemResourceList where RoleName is "SMS Software Update Point".
+    DECIDES: always Info, with the server names.
+    WHY: clients that scan against WSUS keep pointing at it after the site is gone unless their scan source
+    settings are cleaned up first.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctSoftwareUpdatePoint -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: the exact role name string.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/sum/deploy-use/integrate-windows-update-client-policies
     #>
     [CmdletBinding()]
     param(
@@ -424,8 +710,26 @@ function Test-SctSiteBackupTask {
     <#
     .SYNOPSIS
     Reports whether the built-in site backup maintenance task is enabled.
+    .DESCRIPTION
+    Check SCT.SITE.002.
+    READS: SMS_SCI_SQLTask, the task named "Backup SMS Site Server" (Enabled).
+    DECIDES: Pass when enabled. Warning when off (the site may be backed up by SQL Server instead; confirm).
+    Error when the task is not found.
+    WHY: a migration changes the site; you want a way back before you start.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctSiteBackupTask -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     An enabled task does not prove that the last backup succeeded.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/manage/backup-and-recovery
     #>
     [CmdletBinding()]
     param(
@@ -437,6 +741,7 @@ function Test-SctSiteBackupTask {
     $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/manage/backup-and-recovery'
     $tasks = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query ("SELECT ItemName, TaskName, Enabled, DeviceName, DaysOfWeek FROM SMS_SCI_SQLTask WHERE SiteCode='{0}'" -f $SiteCode))
+    # The name is matched on either property because it is not confirmed which one carries it.
     $task = $tasks | Where-Object { $_.TaskName -eq 'Backup SMS Site Server' -or $_.ItemName -eq 'Backup SMS Site Server' } | Select-Object -First 1
     if (-not $task) {
         return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
@@ -457,8 +762,27 @@ function Test-SctClientPushAccount {
     <#
     .SYNOPSIS
     Lists the client push installation accounts configured at the site.
+    .DESCRIPTION
+    Check SCT.CLIENT.003.
+    READS: SMS_SCI_SCPropertyList where PropertyListName is "Reserved2" (the list of push account names).
+    DECIDES: Pass when there are none. Warning when there are any, with the names in Data.
+    WHY: push accounts are local administrators on clients. They are a known attack path and must be removed
+    when the site is decommissioned.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctClientPushAccount -SiteCode CON).Data.Accounts
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Data source is not documented by Microsoft; confirm against a live site.
+    NOT VERIFIED: "Reserved2" is what community tools read; Microsoft does not document it.
+    Data holds account names. Keep results out of public places.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation
     #>
     [CmdletBinding()]
     param(
@@ -470,6 +794,7 @@ function Test-SctClientPushAccount {
     $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation'
     $lists = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query "SELECT PropertyListName, Values FROM SMS_SCI_SCPropertyList WHERE PropertyListName='Reserved2'")
+    # 'Reserved2' is the list that holds the push account names (NOT VERIFIED; undocumented).
     $accounts = @($lists | ForEach-Object { $_.Values } | Where-Object { $_ } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
     $data = [pscustomobject]@{ Count = $accounts.Count; Accounts = $accounts }
     if ($accounts.Count -eq 0) {
@@ -484,8 +809,27 @@ function Test-SctNetworkAccessAccount {
     <#
     .SYNOPSIS
     Reports whether network access accounts are configured at the site.
+    .DESCRIPTION
+    Check SCT.ACCT.001.
+    READS: SMS_SCI_ClientComp for client component "Software Distribution", property list "Network Access User Names".
+    DECIDES: Pass when there are none. Warning when there are any, with the names in Data. Error when the
+    component is not found.
+    WHY: the network access account's password is sent to every client and can be recovered there. With
+    Enhanced HTTP or PKI it is usually not needed at all.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctNetworkAccessAccount -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Data source is not documented by Microsoft; confirm against a live site.
+    NOT VERIFIED: the component and list names are not documented by Microsoft.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts#network-access-account
     #>
     [CmdletBinding()]
     param(
@@ -501,6 +845,7 @@ function Test-SctNetworkAccessAccount {
         return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
             -Summary 'The software distribution client component was not found in the site control data.'
     }
+    # PropLists is an embedded array on the component; the account names are the Values of one named list.
     $accounts = @($components | ForEach-Object { $_.PropLists } |
             Where-Object { $_ -and $_.PropertyListName -eq 'Network Access User Names' } |
             ForEach-Object { $_.Values } | Where-Object { $_ } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
@@ -517,8 +862,27 @@ function Test-SctDiscoveryMethod {
     <#
     .SYNOPSIS
     Lists which Active Directory and network discovery methods are enabled.
+    .DESCRIPTION
+    Check SCT.DISC.001.
+    READS: SMS_SCI_Component rows whose name contains DISCOVERY; for each known method, property SETTINGS
+    (Value1 = ACTIVE means enabled). Known methods: System, User, Group and Forest discovery, Network Discovery.
+    DECIDES: always Info, listing the enabled methods. Error when no discovery component is found.
+    WHY: discovery keeps creating device records from Active Directory. It has to be off before decommission and
+    it shows how much the site still depends on AD DS.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctDiscoveryMethod -SiteCode CON).Data
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Heartbeat Discovery is not covered. The setting names are not documented by Microsoft; confirm against a live site.
+    NOT VERIFIED: the setting name and value. Heartbeat Discovery is not covered (its setting name is unknown).
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery
     #>
     [CmdletBinding()]
     param(
@@ -528,6 +892,8 @@ function Test-SctDiscoveryMethod {
     )
     $id = 'SCT.DISC.001'; $name = 'Discovery methods that are enabled'; $area = 'Discovery'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery'
+    # Component name in the site control data -> the name the console shows. Heartbeat Discovery is missing
+    # on purpose: its setting is stored differently and the name is not known yet.
     $known = @(
         @{ Component = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Method = 'Active Directory System Discovery' }
         @{ Component = 'SMS_AD_USER_DISCOVERY_AGENT'; Method = 'Active Directory User Discovery' }
@@ -540,7 +906,7 @@ function Test-SctDiscoveryMethod {
     $data = @()
     foreach ($entry in $known) {
         $component = $components | Where-Object { $_.ComponentName -eq $entry.Component } | Select-Object -First 1
-        if (-not $component) { continue }
+        if (-not $component) { continue }   # not every site has every method's component
         $setting = @($component.Props) | Where-Object { $_ -and $_.PropertyName -eq 'SETTINGS' } | Select-Object -First 1
         $enabled = $false
         if ($setting) { $enabled = ([string]$setting.Value1 -eq 'ACTIVE') }
@@ -564,6 +930,18 @@ function Get-SctPolicyXml {
     <#
     .SYNOPSIS
     Returns the definition XML of one configuration policy, or nothing if it does not exist. Unit tests replace this.
+    .DESCRIPTION
+    SDMPackageXML is a "lazy" property: a query returns it empty, and it is only filled when the single object
+    is fetched again. That second fetch is done here, in one place, so tests can mock it.
+    Internal: not exported.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER Name
+    LocalizedDisplayName of the policy, for example CoMgmtSettingsProd.
     #>
     [CmdletBinding()]
     param(
@@ -584,9 +962,29 @@ function Test-SctCoMgmtWorkload {
     <#
     .SYNOPSIS
     Reads which co-management workloads are switched to Intune for production.
+    .DESCRIPTION
+    Check SCT.COMGMT.002.
+    READS: the definition XML of policy CoMgmtSettingsProd. Takes every Rule in it (name and constant value),
+    picks the rule whose name contains "Workload", or the third rule when none does, and decodes its number
+    with ConvertFrom-SctCoMgmtWorkloadFlag.
+    DECIDES: Pass when all seven workloads are on Intune. Info when none or some are (lists them). Info when no
+    production policy exists. Error when the number cannot be read.
+    WHY: a workload still on Configuration Manager stops working when the client is removed.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctCoMgmtWorkload -SiteCode CON).Data.OnIntune
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    The policy layout is not documented by Microsoft. The check returns every rule it found so the layout can be
-    confirmed against a live site.
+    NOT VERIFIED: the policy layout is not documented. Data.Rules returns every rule found, so the layout can
+    be confirmed on a live site and this check corrected.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/comanage/how-to-switch-workloads
     #>
     [CmdletBinding()]
     param(
@@ -603,6 +1001,7 @@ function Test-SctCoMgmtWorkload {
     }
     $document = New-Object System.Xml.XmlDocument
     $document.LoadXml($xml)
+    # local-name() ignores XML namespaces, which this document uses heavily and which may differ by version.
     $rules = @()
     foreach ($rule in $document.SelectNodes("//*[local-name()='Rule']")) {
         $nameNode = $rule.SelectSingleNode(".//*[local-name()='DisplayName']")
@@ -612,6 +1011,8 @@ function Test-SctCoMgmtWorkload {
         if ($valueNode) { $value = $valueNode.GetAttribute('Value') }
         $rules += [pscustomobject]@{ ResourceId = $resourceId; Value = $value }
     }
+    # Best guess at the layout (NOT VERIFIED): a rule named for the workloads, else the third rule.
+    # Every rule is returned in Data.Rules so a lab run shows what the real layout is.
     $workloadRule = $rules | Where-Object { $_.ResourceId -match 'Workload' } | Select-Object -First 1
     if (-not $workloadRule -and $rules.Count -ge 3) { $workloadRule = $rules[2] }
     $number = 0
@@ -634,6 +1035,21 @@ function Test-SctCoMgmtWorkload {
 }
 
 function Get-SctCoManagementState {
+    <#
+    .SYNOPSIS
+    Reads the per-client co-management state rows. Shared by two checks.
+    .DESCRIPTION
+    Returns SMS_Client_ComanagementState rows (ComgmtPolicyPresent, MDMEnrolled, HybridAADJoined, AADJoined).
+    Used by Test-SctCoManagedDevice and Test-SctDeviceJoinState. Internal: not exported.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .NOTES
+    NOT VERIFIED: class and property names are not documented by Microsoft.
+    #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string] $SiteCode,
@@ -648,8 +1064,25 @@ function Test-SctCoManagedDevice {
     <#
     .SYNOPSIS
     Counts clients that report a co-management state and how many of them are enrolled in Intune.
+    .DESCRIPTION
+    Check SCT.COMGMT.005.
+    READS: SMS_Client_ComanagementState (MDMEnrolled, ComgmtPolicyPresent).
+    DECIDES: always Info, with the counts.
+    WHY: a client that is not enrolled in Intune is unmanaged the moment its Configuration Manager client is removed.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctCoManagedDevice -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Data source is not documented by Microsoft; confirm against a live site.
+    NOT VERIFIED: data source is not documented by Microsoft. Returns nothing until co-management is enabled.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/comanage/how-to-monitor
     #>
     [CmdletBinding()]
     param(
@@ -680,8 +1113,26 @@ function Test-SctDeviceJoinState {
     <#
     .SYNOPSIS
     Counts clients by join state: hybrid joined, Microsoft Entra joined, or neither.
+    .DESCRIPTION
+    Check SCT.JOIN.001.
+    READS: SMS_Client_ComanagementState (HybridAADJoined, AADJoined).
+    DECIDES: always Info, with the counts.
+    WHY: hybrid joined devices still depend on AD DS. Moving off AD DS means re-provisioning them as Microsoft
+    Entra joined; this count is the size of that job.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctDeviceJoinState -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Covers only clients that report a co-management state. Data source is not documented by Microsoft.
+    Covers only clients that report a co-management state. NOT VERIFIED: data source is not documented.
+    .LINK
+    https://learn.microsoft.com/intune/solutions/cloud-native-endpoints/entra-join-types
     #>
     [CmdletBinding()]
     param(
@@ -693,6 +1144,7 @@ function Test-SctDeviceJoinState {
     $source = 'https://learn.microsoft.com/intune/solutions/cloud-native-endpoints/entra-join-types'
     $rows = @(Get-SctCoManagementState -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession)
     $hybrid = @($rows | Where-Object { $_.HybridAADJoined }).Count
+    # A hybrid joined device may report both flags; count it once, as hybrid.
     $entra = @($rows | Where-Object { $_.AADJoined -and -not $_.HybridAADJoined }).Count
     $data = [pscustomobject]@{ Reporting = $rows.Count; HybridJoined = $hybrid; EntraJoined = $entra; Neither = ($rows.Count - $hybrid - $entra) }
     if ($rows.Count -eq 0) {
@@ -707,8 +1159,26 @@ function Test-SctCloudManagementGateway {
     <#
     .SYNOPSIS
     Reports whether the site has cloud management gateway connection points.
+    .DESCRIPTION
+    Check SCT.CLOUD.001.
+    READS: SMS_SystemResourceList where RoleName is "SMS Cloud Proxy Connector".
+    DECIDES: always Info, with the server names.
+    WHY: internet-only clients talk to the site through the gateway, and the gateway is an Azure resource that
+    has to be deleted from the console, not left behind.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctCloudManagementGateway -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Shows that a cloud management gateway is set up, not whether it is healthy.
+    Shows that a gateway is set up, not whether it is healthy. NOT VERIFIED: the role name string.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/manage/cmg/modify-cloud-management-gateway#delete-the-service
     #>
     [CmdletBinding()]
     param(
@@ -734,9 +1204,27 @@ function Test-SctPxePassword {
     <#
     .SYNOPSIS
     Reports distribution points that answer PXE requests without a password.
+    .DESCRIPTION
+    Check SCT.SEC.001.
+    READS: SMS_SCI_SysResUse for role "SMS Distribution Point"; properties IsPXE (1 = PXE on), PXEPassword
+    (Value1 filled = a password is set) and SupportUnknownMachines (1 = answers unknown computers).
+    DECIDES: Pass when no distribution point has PXE on, or all PXE ones have a password. Warning when any has none.
+    WHY: without a PXE password anyone on the network can start a deployment and read what the task sequence
+    carries, including accounts. Idea from Misconfiguration Manager (PXE credential theft); no code copied.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctPxePassword -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    The property names are not documented by Microsoft; confirm against a live site. The check cannot judge
-    how strong a password is.
+    NOT VERIFIED: the property names. The check cannot judge how strong a password is.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/osd/deploy-use/use-pxe-to-deploy-windows-over-the-network
     #>
     [CmdletBinding()]
     param(
@@ -752,8 +1240,9 @@ function Test-SctPxePassword {
     foreach ($role in $roles) {
         $props = @($role.Props) | Where-Object { $_ }
         $isPxe = $props | Where-Object { $_.PropertyName -eq 'IsPXE' } | Select-Object -First 1
-        if (-not $isPxe -or [int]$isPxe.Value -ne 1) { continue }
+        if (-not $isPxe -or [int]$isPxe.Value -ne 1) { continue }   # only PXE-enabled distribution points matter
         $pxe++
+        # The password itself is never read out: only whether the field is filled.
         $password = $props | Where-Object { $_.PropertyName -eq 'PXEPassword' } | Select-Object -First 1
         if (-not $password -or -not [string]$password.Value1) { $withoutPassword++ }
         $unknown = $props | Where-Object { $_.PropertyName -eq 'SupportUnknownMachines' } | Select-Object -First 1
@@ -776,6 +1265,24 @@ function Test-SctBootImageCommandSupport {
     <#
     .SYNOPSIS
     Reports boot images that have command support (the F8 command prompt) enabled.
+    .DESCRIPTION
+    Check SCT.SEC.002.
+    READS: SMS_BootImagePackage (EnableLabShell).
+    DECIDES: Warning when any boot image has it on. Pass otherwise.
+    WHY: command support gives anyone at the keyboard a system command prompt during deployment. Useful in a
+    lab, a risk in production.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctBootImageCommandSupport -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images
     #>
     [CmdletBinding()]
     param(
@@ -801,8 +1308,29 @@ function Test-SctAdministrator {
     <#
     .SYNOPSIS
     Counts administrative users and, where the role names are returned, Full Administrators.
+    .DESCRIPTION
+    Check SCT.SEC.003.
+    READS: SMS_Admin (LogonName, IsGroup, RoleNames).
+    DECIDES: Warning when Full Administrators exceed -MaxFullAdministrators. Pass otherwise. Info when the role
+    names come back empty (they may be a lazy property), with the plain count. Error when no administrator is returned.
+    WHY: a Full Administrator controls every managed device. Fewer is safer, and the list is what has to be
+    reviewed before and after a migration.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER MaxFullAdministrators
+    Limit. Default 5: this toolkit's convention, not a Microsoft limit.
+    .EXAMPLE
+    Test-SctAdministrator -SiteCode CON -MaxFullAdministrators 3
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    The limit for Full Administrators is this toolkit's convention. Change it with -MaxFullAdministrators.
+    NOT VERIFIED: whether RoleNames is returned by a query. Names are counted, not returned in Data.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/understand/fundamentals-of-role-based-administration
     #>
     [CmdletBinding()]
     param(
@@ -815,6 +1343,8 @@ function Test-SctAdministrator {
     $source = 'https://learn.microsoft.com/intune/configmgr/core/understand/fundamentals-of-role-based-administration'
     $admins = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
             -Query 'SELECT LogonName, IsGroup, RoleNames FROM SMS_Admin')
+    # RoleNames may come back empty from a query (lazy property, NOT VERIFIED). If no administrator has any
+    # role name, say so instead of reporting "0 Full Administrators".
     $withRoles = @($admins | Where-Object { @($_.RoleNames | Where-Object { $_ }).Count -gt 0 })
     $fullAdmins = @($withRoles | Where-Object { @($_.RoleNames) -contains 'Full Administrator' }).Count
     $data = [pscustomobject]@{
@@ -841,8 +1371,26 @@ function Test-SctForest {
     <#
     .SYNOPSIS
     Counts the Active Directory forests the hierarchy knows about.
+    .DESCRIPTION
+    Check SCT.SEC.004.
+    READS: SMS_ADForest (ForestFQDN).
+    DECIDES: always Info, with the forest names.
+    WHY: one hierarchy that manages several forests or security tiers links their security: whoever controls the
+    site controls devices in all of them. Idea from Misconfiguration Manager; no code copied.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctForest -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
-    Data source is not confirmed; check against a live site.
+    NOT VERIFIED: class and property name.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/communications-between-endpoints
     #>
     [CmdletBinding()]
     param(
@@ -865,7 +1413,20 @@ function Test-SctForest {
 }
 
 function Get-SctWorstStatus {
-    # Shared by the two summarizer checks: 2 = critical, 1 = warning, 0 = OK.
+    <#
+    .SYNOPSIS
+    Turns summarizer rows into one status. Shared by the component and site system checks.
+    .DESCRIPTION
+    Both summarizer classes use Status 0 = OK, 1 = warning, 2 = critical. Any critical row gives Fail, any
+    warning row gives Warning, no rows gives Error, otherwise Pass. Returns Status, Summary and Data (counts and
+    the names of the critical rows). Internal: not exported.
+    .PARAMETER Rows
+    Rows from a summarizer class.
+    .PARAMETER NameProperty
+    Property that names a row (ComponentName or Role).
+    .PARAMETER What
+    Words used in the summary, for example "site components".
+    #>
     [CmdletBinding()]
     param($Rows, [string] $NameProperty, [string] $What)
     $rows = @($Rows)
@@ -888,6 +1449,28 @@ function Test-SctComponentStatus {
     <#
     .SYNOPSIS
     Reports site components that are in a warning or critical state since midnight.
+    .DESCRIPTION
+    Check SCT.OPS.001.
+    READS: SMS_ComponentSummarizer (ComponentName, Status) for one tally interval.
+    DECIDES: Fail when any component is critical, Warning when any is in warning, Pass when all are OK, Error
+    when nothing is returned. This is the same view as Monitoring > Component Status in the console.
+    WHY: do not start a migration on a site that is already unhealthy; fix or note it first.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER TallyInterval
+    Period to summarize. Default 0001128000100008 = since 12:00 AM. The class needs an interval in every query.
+    .EXAMPLE
+    (Test-SctComponentStatus -SiteCode CON).Data.Names
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: the tally interval value.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/manage/sms_componentsummarizer-server-wmi-class
     #>
     [CmdletBinding()]
     param(
@@ -909,6 +1492,23 @@ function Test-SctSiteSystemStatus {
     <#
     .SYNOPSIS
     Reports site system roles that are in a warning or critical state.
+    .DESCRIPTION
+    Check SCT.OPS.002.
+    READS: SMS_SiteSystemSummarizer (Role, SiteSystem, Status).
+    DECIDES: as Test-SctComponentStatus. Same view as Monitoring > Site System Status in the console.
+    WHY: shows servers that are down or out of disk space before you rely on them for a migration.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctSiteSystemStatus -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system
     #>
     [CmdletBinding()]
     param(
@@ -928,6 +1528,25 @@ function Test-SctUpdateSync {
     <#
     .SYNOPSIS
     Reports whether the last software update synchronization succeeded.
+    .DESCRIPTION
+    Check SCT.OPS.003.
+    READS: SMS_SUPSyncStatus (LastSyncState). Microsoft documents 6703 = failed and 6707 = out of sync with the
+    upstream server.
+    DECIDES: Fail on any failed server, Warning on any out-of-sync server, Pass otherwise, Info when the site
+    has no synchronization status (no software update point).
+    WHY: if updates are not synchronizing, devices may already be behind before update management moves to Intune.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctUpdateSync -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/sum/sms_supsyncstatus-server-wmi-class
     #>
     [CmdletBinding()]
     param(
@@ -943,6 +1562,7 @@ function Test-SctUpdateSync {
         return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source `
             -Data ([pscustomobject]@{ Servers = 0; Failed = 0; OutOfSync = 0 }) -Summary 'No software update synchronization status exists for this site.'
     }
+    # State numbers from Microsoft's class reference: 6703 = synchronization failed, 6707 = out of sync.
     $failed = @($rows | Where-Object { [int]$_.LastSyncState -eq 6703 }).Count
     $outOfSync = @($rows | Where-Object { [int]$_.LastSyncState -eq 6707 }).Count
     $data = [pscustomobject]@{ Servers = $rows.Count; Failed = $failed; OutOfSync = $outOfSync }
@@ -956,6 +1576,24 @@ function Test-SctBoundaryWithoutGroup {
     <#
     .SYNOPSIS
     Reports boundaries that are not a member of any boundary group.
+    .DESCRIPTION
+    Check SCT.OPS.004.
+    READS: SMS_Boundary (GroupCount).
+    DECIDES: Warning when any boundary has GroupCount 0. Pass otherwise.
+    WHY: clients in a boundary with no group find no management point or content, which shows up as "unhealthy
+    clients" that are really a site configuration gap.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctBoundaryWithoutGroup -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups
     #>
     [CmdletBinding()]
     param(
@@ -981,8 +1619,27 @@ function Invoke-SctAssessment {
     <#
     .SYNOPSIS
     Runs every check against one site and returns one result row per check.
+    .DESCRIPTION
+    The main command. Finds the site code if you do not give one, then runs each row of the check table in
+    order. A check that throws (no access, class missing, server unreachable) does not stop the run: it becomes
+    a row with Status Error and the message in Summary.
+
+    Read-only: the module only sends SELECT queries to the SMS Provider. It needs a Configuration Manager role
+    that can read the site (Read-only Analyst is the intent; the lowest role that works is not yet confirmed).
+
+    The rows hold server names, site codes and, for some checks, account names. Keep output out of public places.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost (run it on the site server).
+    .PARAMETER SiteCode
+    Site code. Found through Get-SctSiteCode when left out.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
     .EXAMPLE
-    Invoke-SctAssessment | Format-Table Id, Status, Summary -AutoSize
+    Invoke-SctAssessment | Format-Table Id, Priority, Status, Summary -AutoSize
+    .EXAMPLE
+    Invoke-SctAssessment -SiteServer cm01.contoso.com | Where-Object Status -in Fail, Warning, Error
+    .EXAMPLE
+    $r = Invoke-SctAssessment; $r | Export-SctResult -Path .\run-1.json; $r | Export-SctHtmlReport -Path .\assessment.html
     #>
     [CmdletBinding()]
     param(
@@ -993,6 +1650,7 @@ function Invoke-SctAssessment {
     if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
     $common = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
     foreach ($check in $script:SctCheckTable) {
+        # One failing check must not stop the others: its error becomes an Error row.
         try {
             & $check.Command @common
         }
@@ -1007,6 +1665,13 @@ function Get-SctCheck {
     <#
     .SYNOPSIS
     Lists every check with its priority and whether Microsoft documents its data source.
+    .DESCRIPTION
+    Returns the check table: Id, Command (the function that runs it), Priority (High, Medium, Low) and
+    DataSource (Documented or Undocumented). Use it to see what a run will cover without touching a site.
+    Priority: High = Microsoft documents it as blocking a cutover, or it is a known attack path. Medium = needs a
+    replacement or cleanup decision. Low = context.
+    .EXAMPLE
+    Get-SctCheck | Sort-Object Priority | Format-Table
     #>
     [CmdletBinding()]
     param()
@@ -1017,19 +1682,29 @@ function Export-SctResult {
     <#
     .SYNOPSIS
     Saves assessment results to a JSON file so a run can be kept, reported on later and compared with another run.
+    .DESCRIPTION
+    Writes one JSON document: Tool, ModuleVersion, GeneratedAt and Results (one entry per row, with the same
+    properties as the result row; CheckedAt as an ISO 8601 date). UTF-8 without a byte order mark. Overwrites
+    an existing file. Returns the file.
+    .PARAMETER Result
+    Result rows from Invoke-SctAssessment or a single check. Accepts the pipeline.
+    .PARAMETER Path
+    File to write.
     .EXAMPLE
     Invoke-SctAssessment | Export-SctResult -Path .\run-1.json
     .NOTES
-    The file holds server names and site codes. Keep it out of public places.
+    The file holds server names and site codes. Keep it out of public places and out of GitHub.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true, ValueFromPipeline = $true)] $Result,
         [Parameter(Mandatory = $true)][string] $Path
     )
+    # Rows arrive one at a time from the pipeline; collect them and write once at the end.
     begin { $all = New-Object System.Collections.Generic.List[object] }
     process { foreach ($item in @($Result)) { $all.Add($item) } }
     end {
+        # Properties are listed by name so the file layout stays stable even if rows gain properties.
         $rows = @(foreach ($item in $all) {
                 [ordered]@{
                     Id         = $item.Id
@@ -1051,7 +1726,9 @@ function Export-SctResult {
             GeneratedAt   = (Get-Date).ToString('o')
             Results       = $rows
         }
+        # .NET file calls do not follow PowerShell's current folder, so resolve the path first.
         $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        # Depth 8: the default (2) would flatten Data. UTF-8 without a byte order mark reads the same in 5.1 and 7.
         $json = $document | ConvertTo-Json -Depth 8
         [System.IO.File]::WriteAllText($fullPath, $json, (New-Object System.Text.UTF8Encoding($false)))
         Get-Item -LiteralPath $fullPath
@@ -1062,6 +1739,13 @@ function Import-SctResult {
     <#
     .SYNOPSIS
     Reads results saved by Export-SctResult.
+    .DESCRIPTION
+    Returns the Results entries of the file as objects. They can be piped to Export-SctHtmlReport or given to
+    Compare-SctResult. Dates come back as text, and Data as plain objects.
+    .PARAMETER Path
+    File written by Export-SctResult.
+    .EXAMPLE
+    Import-SctResult .\run-1.json | Export-SctHtmlReport -Path .\run-1.html
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string] $Path)
@@ -1074,8 +1758,16 @@ function Compare-SctResult {
     <#
     .SYNOPSIS
     Compares two runs and shows which checks changed status, appeared or disappeared.
+    .DESCRIPTION
+    Matches rows by check Id and returns one row per Id: Change (Added, Removed, Changed, Unchanged),
+    StatusBefore, StatusAfter and the newer Summary. Only the status is compared: a count that moved while the
+    status stayed the same shows as Unchanged. Use it before and after a migration step, or month to month.
+    .PARAMETER Reference
+    The earlier run.
+    .PARAMETER Difference
+    The later run.
     .EXAMPLE
-    Compare-SctResult -Reference (Import-SctResult .\run-1.json) -Difference (Import-SctResult .\run-2.json)
+    Compare-SctResult -Reference (Import-SctResult .\run-1.json) -Difference (Import-SctResult .\run-2.json) | Where-Object Change -ne Unchanged
     #>
     [CmdletBinding()]
     param(
@@ -1089,6 +1781,7 @@ function Compare-SctResult {
         $old = $before[$id]; $new = $after[$id]
         if (-not $old) { $change = 'Added' }
         elseif (-not $new) { $change = 'Removed' }
+        # Only Status is compared. Data is not: counts move all the time and would drown real changes.
         elseif ([string]$old.Status -ne [string]$new.Status) { $change = 'Changed' }
         else { $change = 'Unchanged' }
         $shown = $new; if (-not $shown) { $shown = $old }
@@ -1109,10 +1802,21 @@ function Export-SctHtmlReport {
     <#
     .SYNOPSIS
     Writes assessment results as one self-contained HTML page, findings that need attention first.
+    .DESCRIPTION
+    One file, no scripts, no external files, so it can be mailed or attached. Order: Fail, Warning, Error, Info,
+    Pass; inside each, High priority first. The check name links to its Microsoft Learn page. A check that reads
+    undocumented data is marked "(unconfirmed data source)". All text from the site is HTML-encoded.
+    Overwrites an existing file. Returns the file.
+    .PARAMETER Result
+    Result rows. Accepts the pipeline.
+    .PARAMETER Path
+    File to write.
+    .PARAMETER Title
+    Heading and page title.
     .EXAMPLE
-    Invoke-SctAssessment | Export-SctHtmlReport -Path .\assessment.html
+    Invoke-SctAssessment | Export-SctHtmlReport -Path .\assessment.html -Title "Contoso assessment"
     .NOTES
-    The page holds server names and site codes. Keep it out of public places.
+    The page holds server names and site codes. Keep it out of public places and out of GitHub.
     #>
     [CmdletBinding()]
     param(
@@ -1123,12 +1827,15 @@ function Export-SctHtmlReport {
     begin { $all = New-Object System.Collections.Generic.List[object] }
     process { foreach ($item in @($Result)) { $all.Add($item) } }
     end {
+        # Sort order of the page: what needs attention first, then by priority, then by Id.
         $statusRank = @{ Fail = 0; Warning = 1; Error = 2; Info = 3; Pass = 4 }
         $priorityRank = @{ High = 0; Medium = 1; Low = 2 }
         $sorted = @($all | Sort-Object -Property `
                 @{ Expression = { if ($statusRank.ContainsKey([string]$_.Status)) { $statusRank[[string]$_.Status] } else { 9 } } },
                 @{ Expression = { if ($priorityRank.ContainsKey([string]$_.Priority)) { $priorityRank[[string]$_.Priority] } else { 9 } } },
                 @{ Expression = { [string]$_.Id } })
+        # Everything that came from a site goes through this before it is put in the page, so a name with
+        # < or & in it cannot break the page or inject markup.
         $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
         $builder = New-Object System.Text.StringBuilder
         [void]$builder.AppendLine('<!DOCTYPE html>')
@@ -1161,6 +1868,9 @@ function Export-SctHtmlReport {
     }
 }
 
+# Public commands. Keep this list and FunctionsToExport in SccmToolkit.psd1 the same.
+# Internal helpers (Get-SctCimData, New-SctResult, Get-SctPolicyXml, Get-SctCoManagementState,
+# Get-SctWorstStatus) are left out on purpose.
 Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
     ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,

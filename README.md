@@ -4,6 +4,8 @@ Read-only assessment checks for a Microsoft Configuration Manager site, for proj
 
 Status: first trial. Twenty-four checks. Unit tested with made-up data; not yet run against a live site.
 
+**Documentation:** start at [docs/README.md](docs/README.md). It covers what this is and why, how to run it and read the output, every check, how to maintain and extend it, the design decisions, the licence rules, and what is and is not verified. Every command also has built-in help: `Get-Help Invoke-SctAssessment -Full`.
+
 ## What it does
 
 Each check is a PowerShell function that reads the SMS Provider over CIM and returns one result row. Nothing is changed on the site.
@@ -92,6 +94,10 @@ Unit tests replace every site read with made-up Contoso data. GitHub Actions run
 ## Privacy
 
 Results contain server names and site codes. Keep result files out of this repository and out of issues and pull requests.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

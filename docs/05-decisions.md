@@ -1,0 +1,52 @@
+# Decisions and why
+
+Newest first. Each entry says what was decided, by whom, and the reason, so a later change can be weighed against it instead of rediscovering it. "Maintainer" is the repository owner. Entries marked **convention** were chosen by the assistant while building and have not been explicitly approved; they are the first things to question.
+
+## 2026-12-04
+
+**Extensive documentation and commented code are part of every change.** (Maintainer.) The knowledge behind the project must live in the repository, not in the conversations that produced it. Every check carries full help; every design choice lands on this page.
+
+**Checks that need more than read-only access run in the same run and are skipped when access is denied.** (Maintainer.) Some hardening checks need local administrator rights on a site server or access to SQL Server. They will be part of the normal run and report "not assessed" when the account lacks the access, instead of being a separate script. Not built yet; the status word for "not assessed" is still to be chosen.
+
+**Build security hardening checks, site operations health checks and results output.** (Maintainer.) All three wanted; done in pull requests 6, 7 and 8.
+
+**Every result row carries a Priority.** (Maintainer.) So a report can put the important things first. The rule for High/Medium/Low is a **convention**: High = Microsoft documents it as blocking a cutover, or it is a named attack path in Misconfiguration Manager; Medium = needs a replacement or cleanup decision; Low = context.
+
+**Checks that read undocumented data are built now and marked unconfirmed.** (Maintainer.) Waiting for a lab would have stopped the work. Each such check is marked `DataSource = Undocumented`, says NOT VERIFIED in its help, and the report labels it. They get corrected from the first live run.
+
+**Count checks report `Info` with the numbers.** (Maintainer.) "412 applications" is neither good nor bad; the toolkit reports the count and leaves the judgement to the person planning the migration.
+
+**Copyright line: "Copyright (c) 2026 SCCM-Toolkit contributors".** (Maintainer.) Fits a project meant for reuse and outside contributions better than a personal name.
+
+**The check list comes before the checks.** (Maintainer.) A list of 42 candidate checks in four groups (cutover blockers, cloud attach readiness, site inventory, what must be replaced) was written and prioritised first; checks are built from it, high priority first. Check Ids follow that list, which is why the numbers have gaps.
+
+**Tests must run on Windows PowerShell 5.1 and PowerShell 7.** (Maintainer.) Site servers have 5.1; administrators' machines increasingly have 7. GitHub Actions runs the unit tests under both on every push.
+
+**Names: module `SccmToolkit`, function prefix `Sct`, check Ids `SCT.<AREA>.<nnn>`.** (Maintainer approved the assistant's proposal.) Short, searchable, and unlikely to clash with the official ConfigurationManager module (`CM` prefix).
+
+**Read the site through the SMS Provider over CIM.** (Maintainer, from options given.) No dependency on the console or its PowerShell module, works remotely, works in 5.1 and 7, and can be given a read-only role. The alternative, direct SQL queries, needs database rights and breaks more easily between versions.
+
+**Pester is optional for running checks.** (**Convention**, explained to the maintainer.) Each check is a plain function that returns a row; a small Pester file (`checks/Site.Assessment.Tests.ps1`) presents the same run as tests. Reason: a site server often has no Pester 5 and no internet access, and a locked-down customer server should not need anything installed. Pester is required only for the project's own unit tests.
+
+**Product shape: split.** (Maintainer.) On-premises checks are this project's own MIT PowerShell module. The Microsoft 365 side (Intune, the cloud half of co-management, Microsoft Entra ID) will be a Maester pack, because Maester is MIT, is built on Pester, already handles sign-in and reporting, and has a community. Scripts that change things (migration, cleanup) are kept separate from both. Reasons against one combined tool: Maester has no connection to an on-premises site, and mixing read-only checks with change scripts makes "is this safe to run?" harder to answer.
+
+**Reuse of existing tools is decided piece by piece, when it matters.** (Maintainer.) The aim is an MIT foundation, working with the community instead of rewriting everything. When a piece would build on an existing tool (PSAppDeployToolkit, GPOZaurr, Testimo, IntuneManagement, OpenIntuneBaseline), its licence and fit are looked at then.
+
+**Licence: MIT.** (Maintainer.) It allows commercial use, reuse inside a company, and shipping to customers, and asks only that the notice is kept. It is the licence Maester uses.
+
+**Code from scripts with no licence or a share-alike licence is never copied.** (Maintainer.) The idea is re-implemented in new code. See [06-sources-and-licences.md](06-sources-and-licences.md).
+
+**Nothing that identifies a customer, a person or a tenant ever goes into GitHub.** (Maintainer.) This covers files, sample data, commit messages, branch names, pull request text and logs. Test data uses Contoso and Fabrikam.
+
+**Every change is its own pull request, merged by the maintainer.** (Maintainer.) Small, reviewable steps with a record of what changed and why.
+
+## Conventions still open to question
+
+| Convention | Value | Where |
+|---|---|---|
+| Inactive-client limit | 10% | `Test-SctInactiveClient -MaxInactivePercent` |
+| Full Administrator limit | 5 | `Test-SctAdministrator -MaxFullAdministrators` |
+| Support warning window | 90 days | `Test-SctSiteVersion -WarnDays` |
+| Priority rule | See above | `$script:SctCheckTable` |
+| Status words | Pass, Warning, Fail, Info, Error | `New-SctResult` |
+| One module file | `SccmToolkit.psm1` holds everything | May need splitting into one file per check as it grows |
