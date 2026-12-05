@@ -12,8 +12,10 @@ WHAT IT DOES, in five numbered steps shown on screen:
   4. Runs every test of the pack.
   5. Writes results.json, results.csv and summary.md to <OutputPath>\<yyyyMMdd-HHmmss>\.
 
-WHAT IT CHANGES: nothing in the tenant. The pack only reads (Graph permissions
-DeviceManagementManagedDevices.Read.All and Device.Read.All, or Directory.Read.All). On this computer it may
+WHAT IT CHANGES: nothing in the tenant. The pack only reads. Graph permissions, all read-only:
+DeviceManagementManagedDevices.Read.All, Device.Read.All (or Directory.Read.All),
+DeviceManagementServiceConfig.Read.All, DeviceManagementConfiguration.Read.All, DeviceManagementApps.Read.All
+and, for one test, Policy.Read.All. A missing permission is reported at sign-in; the other tests still run. On this computer it may
 install one module for the current user and it creates the Output folder.
 
 WHERE MAESTER COMES FROM, in this order: -MaesterPath; a Maester module already loaded in this session; a
@@ -135,11 +137,20 @@ else {
 $context = Get-MgContext
 $scopes = @()
 if ($context -and $context.Scopes) { $scopes = @($context.Scopes) }
-if ($scopes -notcontains 'DeviceManagementManagedDevices.Read.All' -and $scopes -notcontains 'DeviceManagementManagedDevices.ReadWrite.All') {
-    Write-Warning 'The Graph session does not hold DeviceManagementManagedDevices.Read.All. The co-management tests (2xxx) will not be able to read Intune devices. The other tests continue.'
-}
-if ($scopes -notcontains 'Device.Read.All' -and $scopes -notcontains 'Directory.Read.All') {
-    Write-Warning 'The Graph session holds neither Device.Read.All nor Directory.Read.All. The join state tests (3xxx) will not be able to read Entra devices. The other tests continue.'
+# Each entry: the permission, what else would do instead, and which tests read with it.
+$wanted = @(
+    @{ Scope = 'DeviceManagementManagedDevices.Read.All'; Or = @('DeviceManagementManagedDevices.ReadWrite.All'); Tests = 'co-management tests (2xxx)' }
+    @{ Scope = 'Device.Read.All'; Or = @('Directory.Read.All'); Tests = 'join state tests (3xxx)' }
+    @{ Scope = 'DeviceManagementServiceConfig.Read.All'; Or = @('DeviceManagementServiceConfig.ReadWrite.All'); Tests = 'enrollment tests (1003 to 1005) and the Autopilot test (4010)' }
+    @{ Scope = 'DeviceManagementConfiguration.Read.All'; Or = @('DeviceManagementConfiguration.ReadWrite.All'); Tests = 'compliance, configuration and update ring tests (4002 to 4004)' }
+    @{ Scope = 'DeviceManagementApps.Read.All'; Or = @('DeviceManagementApps.ReadWrite.All'); Tests = 'the Win32 app test (4006)' }
+    @{ Scope = 'Policy.Read.All'; Or = @(); Tests = 'the automatic enrollment test (1002), which then ends as Investigate with the manual steps' }
+)
+foreach ($item in $wanted) {
+    $held = @(@($item.Scope) + @($item.Or) | Where-Object { $scopes -contains $_ })
+    if ($held.Count -eq 0) {
+        Write-Warning "The Graph session does not hold $($item.Scope). Affected: $($item.Tests). Those end as Investigate; the other tests continue."
+    }
 }
 
 # ---- Step 4: run the pack --------------------------------------------------------------------------------

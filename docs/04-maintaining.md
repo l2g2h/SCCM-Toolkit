@@ -141,7 +141,7 @@ What the unit tests prove: the logic of each check, for the data shapes the test
 
 ## Testing the pack
 
-The pack is not covered by the GitHub test workflow yet. Check it by hand before every pull request that touches it:
+The GitHub test workflow validates the pack on every push (job "Validate the Maester pack": it installs the Graph module, clones Maester and runs `Test-MtPack`). It does not run the tests, because that needs a tenant. To check by hand:
 
 ```powershell
 Import-Module <path to Maester>\powershell\Maester.psd1
