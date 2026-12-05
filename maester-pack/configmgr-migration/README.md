@@ -18,10 +18,10 @@ One pack, one code (`CMMIG`), themes as number ranges:
 | Id | Test | Result | Pairs with on-premises check |
 |---|---|---|---|
 | MP.CMMIG.1001 | The MDM authority is Intune | Runs Maester's MT.1105 | |
-| MP.CMMIG.1002 | Automatic MDM enrollment is switched on | Pass, Investigate, or Skipped without `Policy.Read.All` | |
+| MP.CMMIG.1002 | Automatic MDM enrollment is switched on | Pass, Fail, or Investigate without `Policy.Read.All` | |
 | MP.CMMIG.1003 | Enrollment restrictions do not block Windows | Pass, or Investigate with the restrictions | |
 | MP.CMMIG.1004 | Device limit per user | Information: always passes | |
-| MP.CMMIG.1005 | An Enrollment Status Page is configured | Pass or Investigate | SCT.REPL.003 |
+| MP.CMMIG.1005 | An Enrollment Status Page is configured | Pass or Fail | SCT.REPL.003 |
 | MP.CMMIG.2001 | Windows devices in Intune, counted by who manages them | Information: always passes | SCT.COMGMT.005 |
 | MP.CMMIG.2002 | Workloads Intune manages on co-managed devices, counted | Information: always passes | SCT.COMGMT.002 |
 | MP.CMMIG.2003 | The Configuration Manager client is healthy on co-managed devices | Pass, or Investigate with the devices | SCT.CLIENT.002, SCT.OPS.001 |
@@ -29,23 +29,24 @@ One pack, one code (`CMMIG`), themes as number ranges:
 | MP.CMMIG.3001 | Windows devices in Microsoft Entra ID, counted by join type | Information: always passes | SCT.JOIN.001 |
 | MP.CMMIG.3002 | Enabled Windows device objects are not stale (90 days) | Pass, or Investigate with counts | |
 | MP.CMMIG.4001 | Devices with no compliance policy are marked not compliant | Runs Maester's MT.1054 | |
-| MP.CMMIG.4002 | A Windows compliance policy exists and is assigned | Pass or Investigate | SCT.COMGMT.002 |
+| MP.CMMIG.4002 | A Windows compliance policy exists and is assigned | Pass or Fail | SCT.COMGMT.002 |
 | MP.CMMIG.4003 | Windows configuration profiles, counted | Information: always passes | |
-| MP.CMMIG.4004 | A Windows update ring exists and is assigned | Pass or Investigate | SCT.SUP.001, SCT.SUP.002 |
+| MP.CMMIG.4004 | A Windows update ring exists and is assigned | Pass or Fail | SCT.SUP.001, SCT.SUP.002 |
 | MP.CMMIG.4005 | Feature update policies do not reference unsupported builds | Runs Maester's MT.1102 | |
-| MP.CMMIG.4006 | Win32 apps exist and are assigned | Pass or Investigate | SCT.REPL.001, SCT.REPL.010 |
+| MP.CMMIG.4006 | Win32 apps exist and are assigned | Pass or Fail | SCT.REPL.001, SCT.REPL.010 |
 | MP.CMMIG.4007 | BitLocker is configured | Runs Maester's MT.1123 | |
 | MP.CMMIG.4008 | Windows LAPS is configured | Runs Maester's MT.1177 | |
 | MP.CMMIG.4009 | Attack surface reduction rules are configured | Runs Maester's MT.1178 | |
-| MP.CMMIG.4010 | A Windows Autopilot deployment profile exists and is assigned | Pass or Investigate | SCT.REPL.003 |
+| MP.CMMIG.4010 | A Windows Autopilot deployment profile exists and is assigned | Pass or Fail | SCT.REPL.003 |
 | MP.CMMIG.4011 | The device clean-up rule is configured | Runs Maester's MT.1053 | |
 
 **The rules behind the results** (decided by the maintainer):
 
+- **Could not run = Investigate.** A missing permission, a failed read, or anything that went wrong in the script ends as Investigate with the reason. The test says nothing about the tenant, so it neither passes nor fails. This includes a reused Maester test that Maester itself skipped.
+- **Ran and nothing configured = Failed.** No assigned Windows compliance policy, no update ring, no Autopilot profile and so on.
 - *Assigned* means at least one include assignment: All users, All devices or a group. An exclusion alone does not count. The result always says which.
-- When Intune has no replacement for something the site does, the test asks you to **Investigate**; it does not fail. The organization may deliver that thing another way.
-- A test that lacks a permission is **Skipped** with the reason; it never fails for lack of access.
-- The seven tests that run an existing Maester test show **Maester's own verdict**, which can be Failed.
+- The seven tests that run an existing Maester test show Maester's own verdict when it ran.
+- Not yet decided: tests that ran and found *devices or settings with a problem* (2003 broken clients, 2004 devices not syncing, 3002 stale objects, 1003 a restriction that blocks Windows) currently end as Investigate; tests with nothing to judge (no co-managed devices) are Skipped; count rows pass with severity Info.
 
 Each test has a page beside it (`tests\Test.MP.CMMIG.<n>.md`) that says what it shows, why it matters for a migration, and what to do. Maester puts that text in its report.
 
@@ -70,7 +71,7 @@ Invoke-MtTest -Path .\maester-pack\configmgr-migration
 ## What it needs
 
 - Maester 3.0 or later.
-- Graph permissions, read only: `DeviceManagementManagedDevices.Read.All` (2xxx), `Device.Read.All` or `Directory.Read.All` (3xxx), `DeviceManagementServiceConfig.Read.All` (1003 to 1005, 4010), `DeviceManagementConfiguration.Read.All` (4002 to 4004), `DeviceManagementApps.Read.All` (4006), `Policy.Read.All` (1002 only; skipped without it).
+- Graph permissions, read only: `DeviceManagementManagedDevices.Read.All` (2xxx), `Device.Read.All` or `Directory.Read.All` (3xxx), `DeviceManagementServiceConfig.Read.All` (1003 to 1005, 4010), `DeviceManagementConfiguration.Read.All` (4002 to 4004), `DeviceManagementApps.Read.All` (4006), `Policy.Read.All` (1002 only; Investigate without it).
 - A tenant with Intune. Without co-managed devices, tests 2002 to 2004 are skipped with that reason.
 
 ## How it is built
@@ -84,6 +85,7 @@ Invoke-MtTest -Path .\maester-pack\configmgr-migration
 | `helpers\Get-CmMigrationManagedDevice.ps1` | The one read of Intune's Windows devices; all 2xxx tests use it |
 | `helpers\Get-CmMigrationEntraDevice.ps1` | The one read of Entra's Windows device objects; all 3xxx tests use it |
 | `helpers\Get-CmMigrationEnrollmentConfiguration.ps1` | The one read of Intune's enrollment configurations; the 1xxx tests use it |
+| `helpers\Add-CmMigrationCouldNotRun.ps1` | Reports "could not run" as Investigate with the reason; every new-code test calls it from its catch |
 | `helpers\Get-CmMigrationAssignment.ps1` | The "is it assigned, and to whom" rule, in one place |
 | `helpers\Invoke-CmMigrationBuiltInTest.ps1` | Runs one of Maester's own tests and reports its outcome as this pack's row |
 | `helpers\Get-CmMigrationManagementKind.ps1` | Sorts Intune's `managementAgent` into co-managed, tenant-attached only, Intune only, other |
@@ -96,7 +98,7 @@ Rules Maester's checker enforces, learned the hard way in the maintainer's other
 1. Pick the next free number in the theme's range. Never reuse or renumber an Id.
 2. Copy an existing `.ps1` and `.md` pair. Keep the attribute block; change Id, Title, Feature, Area, Severity.
 3. Read tenant data through a helper, with `Invoke-MtGraphRequest`, so Maester's cache and paging are used. Add the Graph permission to `maester-pack.json` if it is new.
-4. End every path with `Add-MtTestResultDetail` and a return value. Information rows use Severity `Info` and always return true. Use `-Investigate` where a person has to look. Use `-SkippedBecause Custom` when there is nothing to judge.
+4. Wrap the work in `try { } catch { Add-CmMigrationCouldNotRun -ErrorRecord $_ -Hint '...'; return $false }` so a failed read ends as Investigate. End every other path with `Add-MtTestResultDetail` and a return value: return true for a pass, false with a plain `-Result` when the test ran and found nothing configured (Failed). Information rows use Severity `Info` and always return true. Use `-SkippedBecause Custom` only when there is nothing to judge.
 5. Check the pack: `Test-MtPack .\maester-pack\configmgr-migration` must say valid.
 6. Update the tables above and in `docs/08-microsoft-365-pack-plan.md`, and add a line to `CHANGELOG.md`.
 

@@ -1,6 +1,6 @@
 Checks the MDM user scope of Microsoft Intune in Microsoft Entra ID: None, Some or All.
 
-The test passes when the scope is All or Some, and asks you to investigate when it is None. It is **skipped, with the reason and the manual steps,** when the session does not hold the permission `Policy.Read.All`, which is one permission more than the rest of this pack needs.
+The test passes when the scope is All or Some, and fails when it is None. When the session does not hold the permission `Policy.Read.All` (one permission more than the rest of this pack needs) the test cannot run and ends as **Investigate, with the reason and the manual steps**.
 
 Why it matters for a migration: co-management enrolls existing Configuration Manager clients into Intune automatically, and that only works for users inside the MDM user scope.
 
