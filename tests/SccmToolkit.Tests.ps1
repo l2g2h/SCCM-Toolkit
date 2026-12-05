@@ -545,3 +545,50 @@ Describe 'Saving, reporting and comparing results' {
         $html.IndexOf('SCT.A.002') | Should -BeLessThan $html.IndexOf('SCT.A.001')
     }
 }
+
+Describe 'Verified marker' {
+    It 'is on every row of the check list and is false until a check is confirmed on a live site' {
+        $checks = @(Get-SctCheck)
+        $checks.Count | Should -BeGreaterThan 20
+        @($checks | Where-Object { $null -eq $_.Verified }).Count | Should -Be 0
+        # Nothing has been verified yet. When the first check is, change this expectation with it.
+        @($checks | Where-Object { $_.Verified }).Count | Should -Be 0
+    }
+    It 'is carried on a result row' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ BoundaryID = 1; GroupCount = 1 } }
+        $r = Test-SctBoundaryWithoutGroup -SiteCode CON
+        $r.Verified | Should -Be $false
+        $r.PSObject.Properties.Name | Should -Contain 'VerifiedOn'
+    }
+    It 'is shown in the HTML report' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ BoundaryID = 1; GroupCount = 1 } }
+        $path = Join-Path $TestDrive 'verified.html'
+        Test-SctBoundaryWithoutGroup -SiteCode CON | Export-SctHtmlReport -Path $path | Out-Null
+        $html = Get-Content -LiteralPath $path -Raw
+        $html | Should -Match '1 of 1 checks have not yet been verified against a live site'
+        $html | Should -Match '<th>Verified</th>'
+    }
+}
+
+Describe 'Invoke-SccmAssessment.ps1 (the one-command run script)' {
+    It 'runs every check and writes the four result files into a time-stamped folder' {
+        # Made-up site: only the site row answers; every other read returns nothing.
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM SMS_Site ') { [pscustomobject]@{ SiteCode = 'CON'; Version = '5.00.9141.1000'; BuildNumber = 9141; Type = 2 } }
+        }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $script = Join-Path $PSScriptRoot '..\Invoke-SccmAssessment.ps1'
+        $out = Join-Path $TestDrive 'Output'
+        $rows = @(& $script -SiteCode CON -OutputRoot $out -Quiet -PassThru 6>$null 3>$null)
+        $rows.Count | Should -Be @(Get-SctCheck).Count
+        $run = @(Get-ChildItem -LiteralPath $out -Directory)
+        $run.Count | Should -Be 1
+        $run[0].Name | Should -Match '^\d{8}-\d{6}$'
+        foreach ($name in 'results.json', 'results.csv', 'assessment.html', 'summary.md') {
+            Join-Path $run[0].FullName $name | Should -Exist
+        }
+        @(Import-SctResult (Join-Path $run[0].FullName 'results.json')).Count | Should -Be $rows.Count
+        @(Import-Csv (Join-Path $run[0].FullName 'results.csv')).Count | Should -Be $rows.Count
+        (Get-Content (Join-Path $run[0].FullName 'summary.md') -Raw) | Should -Match 'site code: CON'
+    }
+}
