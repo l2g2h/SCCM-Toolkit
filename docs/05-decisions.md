@@ -44,6 +44,20 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 **Every change is its own pull request, merged by the maintainer.** (Maintainer.) Small, reviewable steps with a record of what changed and why.
 
+## Open: what to do when a check lacks access
+
+Decided so far: checks that need more than read-only access run in the same run and are skipped when access is denied. Still open: exactly how the run tells the person and what the row says. What the reference tools do (read from their code on 2026-12-04, nothing copied):
+
+| Tool | What it does without the access it wants |
+|---|---|
+| cmhealth, CMHealthCheck (MIT) | Refuse to start: `#requires -RunAsAdministrator` |
+| HealthCheckToolkit Community (GPL) | Writes "[Not Administrator]" to its log and carries on; affected data is simply missing from the report |
+| SQL Server First Responder Kit, `sp_Blitz` (MIT) | Tests its permissions up front when the login is not sysadmin, skips the checks it cannot run, and carries on |
+| Testimo (licence unconfirmed) | Has a `Skipped` result, counted and coloured separately in its report |
+| Maester (MIT) | A test can end as `Skipped` with a reason; the report shows skipped tests apart from passed and failed |
+
+Proposal on the table (not yet decided): test access once at the start, print a warning that names the checks that will be skipped and why, carry on, give each skipped check a row with its own status and the reason, show the count at the top of the report and in the final summary.
+
 ## Conventions still open to question
 
 | Convention | Value | Where |

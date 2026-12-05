@@ -11,6 +11,7 @@ Written so that someone who has never seen this project, including the maintaine
 | [05-decisions.md](05-decisions.md) | The design decisions, when they were made and why |
 | [06-sources-and-licences.md](06-sources-and-licences.md) | Where the ideas came from, and the rules for reusing other people's code |
 | [07-status-and-roadmap.md](07-status-and-roadmap.md) | What is verified, what is not, what is held, what comes next |
+| [08-microsoft-365-pack-plan.md](08-microsoft-365-pack-plan.md) | Plan for the Intune and Microsoft Entra half, as a Maester pack: what Maester already tests, the gap, 23 proposed rows |
 
 Also in the repository root: [README.md](../README.md) (short start page), [CONTRIBUTING.md](../CONTRIBUTING.md), [CHANGELOG.md](../CHANGELOG.md), [LICENSE](../LICENSE).
 
