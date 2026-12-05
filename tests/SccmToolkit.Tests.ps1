@@ -296,3 +296,77 @@ Describe 'Test-SctDiscoveryMethod' {
         (Test-SctDiscoveryMethod -SiteCode CON).Status | Should -Be 'Error'
     }
 }
+
+Describe 'Test-SctCoMgmtWorkload' {
+    BeforeAll {
+        # Made-up policy layout. The real layout is undocumented and still has to be confirmed on a live site.
+        $script:policyTemplate = '<DesiredConfigurationDigest xmlns="http://schemas.microsoft.com/SystemsCenterConfigurationManager/2009/07/10/DesiredConfiguration"><ConfigurationPolicy><Rules>' +
+        '<Rule><Annotation><DisplayName ResourceId="AutoEnroll_Name"/></Annotation><Expression><Operands><ConstantValue Value="True"/></Operands></Expression></Rule>' +
+        '<Rule><Annotation><DisplayName ResourceId="Other_Name"/></Annotation><Expression><Operands><ConstantValue Value="1"/></Operands></Expression></Rule>' +
+        '<Rule><Annotation><DisplayName ResourceId="{0}"/></Annotation><Expression><Operands><ConstantValue Value="{1}"/></Operands></Expression></Rule>' +
+        '</Rules></ConfigurationPolicy></DesiredConfigurationDigest>'
+        # The mock runs inside the module, so the test hands it the XML through a global variable.
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { $global:SctTestPolicyXml }
+    }
+    AfterAll {
+        Remove-Variable -Name SctTestPolicyXml -Scope Global -ErrorAction SilentlyContinue
+    }
+    It 'reports no policy' {
+        $global:SctTestPolicyXml = $null
+        (Test-SctCoMgmtWorkload -SiteCode CON).Summary | Should -Match 'No production co-management policy'
+    }
+    It 'decodes the workloads from a rule named for workloads' {
+        $global:SctTestPolicyXml = $script:policyTemplate -f 'Workloads_Name', '8275'
+        $r = Test-SctCoMgmtWorkload -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.WorkloadValue | Should -Be 8275
+        $r.Data.OnIntune | Should -Be @('Compliance policies', 'Windows Update policies', 'Client apps')
+    }
+    It 'falls back to the third rule when no rule is named for workloads' {
+        $global:SctTestPolicyXml = $script:policyTemplate -f 'Something_Name', '255'
+        $r = Test-SctCoMgmtWorkload -SiteCode CON
+        $r.Status | Should -Be 'Pass'
+        $r.Data.OnIntune.Count | Should -Be 7
+    }
+    It 'returns Error and the rules it found when the value is not a number' {
+        $global:SctTestPolicyXml = $script:policyTemplate -f 'Workloads_Name', 'abc'
+        $r = Test-SctCoMgmtWorkload -SiteCode CON
+        $r.Status | Should -Be 'Error'
+        $r.Data.Rules.Count | Should -Be 3
+    }
+}
+
+Describe 'Co-management state checks' {
+    BeforeEach {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ResourceID = 1; ComgmtPolicyPresent = $true; MDMEnrolled = $true; HybridAADJoined = $true; AADJoined = $true }
+            [pscustomobject]@{ ResourceID = 2; ComgmtPolicyPresent = $true; MDMEnrolled = $false; HybridAADJoined = $true; AADJoined = $true }
+            [pscustomobject]@{ ResourceID = 3; ComgmtPolicyPresent = $false; MDMEnrolled = $true; HybridAADJoined = $false; AADJoined = $true }
+            [pscustomobject]@{ ResourceID = 4; ComgmtPolicyPresent = $false; MDMEnrolled = $false; HybridAADJoined = $false; AADJoined = $false }
+        }
+    }
+    It 'counts clients enrolled in Intune' {
+        $r = Test-SctCoManagedDevice -SiteCode CON
+        $r.Data.Reporting | Should -Be 4
+        $r.Data.Enrolled | Should -Be 2
+        $r.Data.NotEnrolled | Should -Be 2
+        $r.Summary | Should -Match 'unmanaged'
+    }
+    It 'counts join states' {
+        $r = Test-SctDeviceJoinState -SiteCode CON
+        $r.Data.HybridJoined | Should -Be 2
+        $r.Data.EntraJoined | Should -Be 1
+        $r.Data.Neither | Should -Be 1
+    }
+}
+
+Describe 'Test-SctCloudManagementGateway' {
+    It 'counts connection point servers' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Cloud Proxy Connector'; SiteCode = 'CON' } }
+        (Test-SctCloudManagementGateway -SiteCode CON).Data.ConnectionPoints | Should -Be 1
+    }
+    It 'reports when there is none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctCloudManagementGateway -SiteCode CON).Summary | Should -Match 'no cloud management gateway'
+    }
+}
