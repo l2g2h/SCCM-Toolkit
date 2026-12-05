@@ -74,6 +74,7 @@ The toolkit follows `sp_Blitz` and Maester. Refusing to start loses every check 
 | Full Administrator limit | 5 | `Test-SctAdministrator -MaxFullAdministrators` |
 | Support warning window | 90 days | `Test-SctSiteVersion -WarnDays` |
 | Priority rule | See above | `$script:SctCheckTable` |
-| Site server disk limits | Warning below 15% free, Fail below 5% | `Test-SctSiteServerDisk -WarnPercent -FailPercent` |
+| Site server disk limits | Warning below 20% free, Fail below 10% (maintainer, 2026-12-04) | `Test-SctSiteServerDisk -WarnPercent -FailPercent` |
+| Incremental collections | Warning above 125, Fail above 200 (maintainer, 2026-12-04) | `Test-SctIncrementalCollection -MaxIncremental -FailIncremental` |
 | Status words | Pass, Warning, Fail, Info, Error, Skipped | `New-SctResult` |
 | One module file | `SccmToolkit.psm1` holds everything | May need splitting into one file per check as it grows |

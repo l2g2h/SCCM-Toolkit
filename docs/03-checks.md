@@ -355,9 +355,9 @@ Reports boundary groups that have no boundaries or no site systems.
 Counts collections that use incremental updates and compares the count with Microsoft's guidance.
 
 - **Reads**: SMS_Collection (RefreshType). Microsoft documents the values 1 = manual, 2 = periodic, 4 = constant (incremental) update; 6 is periodic and incremental together.
-- **Decides**: Warning when more than -MaxIncremental collections update incrementally. Pass otherwise. Info when no refresh type is returned (see the note).
+- **Decides**: Fail when more than -FailIncremental collections update incrementally. Warning when more than -MaxIncremental do. Pass otherwise. Info when no refresh type is returned (see the note).
 - **Why**: Microsoft's best-practice page says to keep incrementally updated collections to about 200, because more can delay collection evaluation. Slow evaluation makes pilot and migration collections lag behind reality.
-- **Settings you can change**: `-MaxIncremental`: Limit. Default 200, the number in Microsoft's best-practice guidance.
+- **Settings you can change**: `-MaxIncremental` (default 125, warning) and `-FailIncremental` (default 200, the number in Microsoft's best-practice guidance).
 - **Note**: NOT VERIFIED: Microsoft marks RefreshType as a lazy property, so a query may return it empty. The check then reports Info instead of a wrong count.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates
 
@@ -430,7 +430,7 @@ Reports fixed disks on the site server that are low on free space.
 - **Reads**: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
 - **Decides**: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
 - **Why**: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
-- **Settings you can change**: `-WarnPercent` (default 15) and `-FailPercent` (default 5). Both are this toolkit's conventions, not Microsoft limits.
+- **Settings you can change**: `-WarnPercent` (default 20) and `-FailPercent` (default 10). Both are this toolkit's defaults, not Microsoft limits.
 - **Note**: Covers only the server named in -SiteServer, not every site system.
 - **Microsoft source**: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk
 
