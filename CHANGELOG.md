@@ -1,0 +1,45 @@
+# Changelog
+
+Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
+
+## 0.7.1 (2026-12-04)
+
+Documentation and comments only; no change in behaviour.
+
+- Full help (`Get-Help <command> -Full`) for every function: what each check reads, how it decides, why it matters, what is not verified.
+- Comments in the module: a layout guide and rules at the top, and a note at each line that is not obvious.
+- New `docs/` folder (overview, usage, check reference, maintaining, decisions, sources and licences, status and roadmap), `CONTRIBUTING.md` and this file.
+
+## 0.7.0 (2026-12-04) - pull request 8
+
+- `Export-SctResult`, `Import-SctResult`: keep a run as a JSON file.
+- `Compare-SctResult`: which checks changed status between two runs.
+- `Export-SctHtmlReport`: one self-contained page, findings first.
+
+## 0.6.0 (2026-12-04) - pull request 7
+
+Site operations checks: SCT.OPS.001 component status, SCT.OPS.002 site system status, SCT.OPS.003 software update synchronization, SCT.OPS.004 boundaries without a boundary group.
+
+## 0.5.0 (2026-12-04) - pull request 6
+
+Security checks: SCT.SEC.001 PXE password, SCT.SEC.002 boot image command support, SCT.SEC.003 administrative users, SCT.SEC.004 forests.
+
+## 0.4.0 (2026-12-04) - pull request 5
+
+Co-management and cloud checks: SCT.COMGMT.002 workloads on Intune, SCT.COMGMT.005 clients enrolled in Intune, SCT.JOIN.001 join state, SCT.CLOUD.001 cloud management gateway.
+
+## 0.3.0 (2026-12-04) - pull request 4
+
+- Every result row carries `Priority` and `DataSource`, from one check table. `Get-SctCheck` lists the checks.
+- SCT.CLIENT.003 client push accounts, SCT.ACCT.001 network access accounts, SCT.DISC.001 discovery methods.
+
+## 0.2.0 (2026-12-04) - pull request 3
+
+SCT.CLIENT.006 servers and workstations, SCT.REPL.001 applications, SCT.REPL.003 task sequences, SCT.SUP.001 software update points, SCT.SITE.002 site backup task.
+
+## 0.1.0 (2026-12-04) - pull request 1
+
+- The module, the result row, the runner `Invoke-SctAssessment`, unit tests, and the test workflow for Windows PowerShell 5.1 and PowerShell 7.
+- SCT.SITE.001 site version, SCT.COMGMT.001 co-management configured, SCT.CLIENT.001 client push, SCT.CLIENT.002 inactive clients.
+
+Pull request 2 changed the copyright line in `LICENSE` to "SCCM-Toolkit contributors" (no version change).
