@@ -1,6 +1,6 @@
 # Plan: the Microsoft 365 side (a Maester pack)
 
-Status (2026-12-04): **the pack exists with its first six tests** (groups B and C below), in [maester-pack/configmgr-migration](../maester-pack/configmgr-migration/README.md), run with `Invoke-CmMigrationPack.ps1`. Nothing has been run against a tenant. Groups A and D are still a plan; their Graph details are from general knowledge and must be confirmed on Microsoft Learn before a row is built.
+Status (2026-12-04): **the pack holds twenty-two tests, all four groups below** (row 9 excepted), in [maester-pack/configmgr-migration](../maester-pack/configmgr-migration/README.md), run with `Invoke-CmMigrationPack.ps1`. Nothing has been run against a tenant. The pack's README has the table of what each test returns.
 
 Decided for the pack: it lives in this repository; **one pack with one code, `CMMIG`, and themes as number ranges** (1xxx enrollment, 2xxx co-management, 3xxx join state, 4xxx replacement coverage); limits of 21 days without an Intune sync and 90 days without an Entra sign-in.
 
@@ -38,7 +38,7 @@ Maester ships 48 Intune tests (`tests/maester/intune`, Ids `MT.1053` to `MT.1251
 
 Twenty-three candidates. "Wrap" = a thin wrapper around the named Maester test. "New" = new code. Graph paths are to be confirmed.
 
-### A. Can Windows devices enroll?
+### A. Can Windows devices enroll? (built: MP.CMMIG.1001 to 1005)
 
 | # | Row | Kind | Would read |
 |---|---|---|---|
@@ -71,7 +71,7 @@ Row 7 pairs with on-premises check SCT.COMGMT.002: the site says which workloads
 
 Row 11 pairs with on-premises check SCT.JOIN.001.
 
-### D. Does Intune hold a replacement for what the site does?
+### D. Does Intune hold a replacement for what the site does? (built: MP.CMMIG.4001 to 4011)
 
 | # | Row | Kind | Would read |
 |---|---|---|---|

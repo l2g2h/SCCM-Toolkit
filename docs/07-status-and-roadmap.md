@@ -69,7 +69,7 @@ In rough order. Each item is decided with the maintainer before it is built.
 **Microsoft 365 side (planned as a Maester pack, separate repository)**
 
 7. Done 2026-12-04: what Maester already tests for Intune was read, and the gap written up with 23 proposed rows in [08-microsoft-365-pack-plan.md](08-microsoft-365-pack-plan.md).
-8. Groups B and C are built (pack 0.1.0, six tests: MP.CMMIG.2001 to 2004, 3001, 3002) with the run script `Invoke-CmMigrationPack.ps1`. Validated with Maester's checker and run offline against made-up devices; **not run against a tenant**. Next: groups A (enrollment) and D (replacement coverage), then a combined view of both halves.
+8. All four groups are built (pack 0.2.0, twenty-two tests) with the run script `Invoke-CmMigrationPack.ps1`. Validated with Maester's checker, on every push by the test workflow, and run offline against made-up data; **not run against a tenant**. Not built: plan row 9 (co-management settings policy for Autopilot). Next: a combined view of both halves.
 
 **Scripts that change things (separate from the assessment)**
 

@@ -54,3 +54,30 @@ jobs:
           $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
           Invoke-Pester -Configuration $config
+
+  maester-pack:
+    name: Validate the Maester pack
+    runs-on: windows-latest
+    steps:
+      - name: Get the code
+        shell: pwsh
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: git clone --depth 1 --branch $env:BRANCH "https://github.com/$env:GITHUB_REPOSITORY" .
+      # Maester is loaded from its source, as the pack's run script can do. Its only required module is
+      # Microsoft.Graph.Authentication. No sign-in happens: Test-MtPack reads the pack's files only.
+      - name: Get Maester and the Graph module
+        shell: pwsh
+        run: |
+          Install-Module Microsoft.Graph.Authentication -MinimumVersion 2.27.0 -Scope CurrentUser -Force -AllowClobber
+          git clone --depth 1 https://github.com/maester365/maester "$env:RUNNER_TEMP/maester"
+      - name: Validate the pack
+        shell: pwsh
+        run: |
+          Import-Module "$env:RUNNER_TEMP/maester/powershell/Maester.psd1" -Force
+          "Maester $((Get-Module Maester).Version)"
+          $result = Test-MtPack ./maester-pack/configmgr-migration
+          $result | Format-List Id, Version, IsValid, Risk, Errors, Warnings, Findings
+          "Tests: $(@($result.TestIds).Count)"
+          if (-not $result.IsValid) { throw 'The pack is not valid.' }
+          if (@($result.TestIds).Count -lt 22) { throw 'The pack lists fewer tests than expected.' }
