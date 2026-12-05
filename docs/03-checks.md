@@ -55,7 +55,7 @@ How to read an entry:
 Reads the site version and reports whether Microsoft still supports it.
 
 - **Reads**: SMS_Site (Version, BuildNumber) for the site.
-- **Decides**: looks the build number up in the support table (Get-SctSupportTable). Fail = past its support end date, or an old build that is not in the table. Warning = support ends within -WarnDays. Pass = supported. Info = the build is newer than the table (update the table). Error = the site was not returned.
+- **Decides**: looks the build number up in the support table (Get-SctSupportTable). Fail = past its support end date, or an old build that is not in the table. Warning = support ends within -WarnDays. Pass = supported. Info = the build is newer than the table (update the table). Investigate = the site was not returned.
 - **Why**: an unsupported site no longer gets security or quality fixes from Microsoft.
 - **Settings you can change**: `-WarnDays`: Days before the support end date at which the check starts to warn. Default 90: this toolkit's convention, not a Microsoft number. `-AsOf`: Date to judge against. Default: today. Exists so tests give the same answer on any day.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/manage/updates#baseline-and-update-versions
@@ -67,7 +67,7 @@ Reads the site version and reports whether Microsoft still supports it.
 Reports whether the built-in site backup maintenance task is enabled.
 
 - **Reads**: SMS_SCI_SQLTask, the task named "Backup SMS Site Server" (Enabled).
-- **Decides**: Pass when enabled. Warning when off (the site may be backed up by SQL Server instead; confirm). Error when the task is not found.
+- **Decides**: Pass when enabled. Warning when off (the site may be backed up by SQL Server instead; confirm). Investigate when the task is not found.
 - **Why**: a migration changes the site; you want a way back before you start.
 - **Note**: An enabled task does not prove that the last backup succeeded.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/manage/backup-and-recovery
@@ -92,7 +92,7 @@ Reports whether co-management is configured at the site.
 Reads which co-management workloads are switched to Intune for production.
 
 - **Reads**: the definition XML of policy CoMgmtSettingsProd. Takes every Rule in it (name and constant value), picks the rule whose name contains "Workload", or the third rule when none does, and decodes its number with ConvertFrom-SctCoMgmtWorkloadFlag.
-- **Decides**: Pass when all seven workloads are on Intune. Info when none or some are (lists them). Info when no production policy exists. Error when the number cannot be read.
+- **Decides**: Pass when all seven workloads are on Intune. Info when none or some are (lists them). Info when no production policy exists. Investigate when the number cannot be read.
 - **Why**: a workload still on Configuration Manager stops working when the client is removed.
 - **Note**: NOT VERIFIED: the policy layout is not documented. Data.Rules returns every rule found, so the layout can
 - **Note**: be confirmed on a live site and this check corrected.
@@ -141,7 +141,7 @@ Reports whether the site has cloud management gateway connection points.
 Reports whether automatic site-wide client push is on and whether it may fall back to NTLM.
 
 - **Reads**: SMS_SCI_SCProperty for item type SMS_DISCOVERY_DATA_MANAGER: property SETTINGS (Value1 = Active means automatic push is on) and ENABLEKERBEROSCHECK (Value 3 = Kerberos only; anything else allows NTLM fallback).
-- **Decides**: Warning when automatic push is on, or when NTLM fallback is allowed. Pass otherwise. Error when the setting is not found.
+- **Decides**: Warning when automatic push is on, or when NTLM fallback is allowed. Pass otherwise. Investigate when the setting is not found.
 - **Why**: automatic push reinstalls clients you remove during a cutover, and push with NTLM fallback is a known way to capture and relay the push account's credentials.
 - **Note**: NOT VERIFIED: both property names and the value 3 are not documented by Microsoft.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation
@@ -166,7 +166,7 @@ Lists the client push installation accounts configured at the site.
 Reports whether network access accounts are configured at the site.
 
 - **Reads**: SMS_SCI_ClientComp for client component "Software Distribution", property list "Network Access User Names".
-- **Decides**: Pass when there are none. Warning when there are any, with the names in Data. Error when the component is not found.
+- **Decides**: Pass when there are none. Warning when there are any, with the names in Data. Investigate when the component is not found.
 - **Why**: the network access account's password is sent to every client and can be recovered there. With Enhanced HTTP or PKI it is usually not needed at all.
 - **Note**: NOT VERIFIED: the component and list names are not documented by Microsoft.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts#network-access-account
@@ -178,7 +178,7 @@ Reports whether network access accounts are configured at the site.
 Lists which Active Directory and network discovery methods are enabled.
 
 - **Reads**: SMS_SCI_Component rows whose name contains DISCOVERY; for each known method, property SETTINGS (Value1 = ACTIVE means enabled). Known methods: System, User, Group and Forest discovery, Network Discovery.
-- **Decides**: always Info, listing the enabled methods. Error when no discovery component is found.
+- **Decides**: always Info, listing the enabled methods. Investigate when no discovery component is found.
 - **Why**: discovery keeps creating device records from Active Directory. It has to be off before decommission and it shows how much the site still depends on AD DS.
 - **Note**: NOT VERIFIED: the setting name and value. Heartbeat Discovery is not covered (its setting name is unknown).
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery
@@ -190,7 +190,7 @@ Lists which Active Directory and network discovery methods are enabled.
 Reports the share of clients in All Systems that the site counts as inactive.
 
 - **Reads**: SMS_CH_SummaryCurrent for one collection (ClientsTotal, ClientsInactive).
-- **Decides**: Warning when the inactive share is above -MaxInactivePercent. Pass otherwise. Info when the site has no clients. Error when no summary row exists.
+- **Decides**: Warning when the inactive share is above -MaxInactivePercent. Pass otherwise. Info when the site has no clients. Investigate when no summary row exists.
 - **Why**: inactive clients are devices nobody is managing; in a migration they are the ones that get left behind.
 - **Settings you can change**: `-MaxInactivePercent`: Limit in percent. Default 10: this toolkit's convention, not a Microsoft limit. `-CollectionId`: Collection to read. Default SMS00001 (All Systems).
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/develop/reference/core/clients/status/sms_ch_summarycurrent-server-wmi-class
@@ -249,7 +249,7 @@ Counts task sequences, and how many deploy an operating system.
 Reports site components that are in a warning or critical state since midnight.
 
 - **Reads**: SMS_ComponentSummarizer (ComponentName, Status) for one tally interval.
-- **Decides**: Fail when any component is critical, Warning when any is in warning, Pass when all are OK, Error when nothing is returned. This is the same view as Monitoring > Component Status in the console.
+- **Decides**: Fail when any component is critical, Warning when any is in warning, Pass when all are OK, Investigate when nothing is returned. This is the same view as Monitoring > Component Status in the console.
 - **Why**: do not start a migration on a site that is already unhealthy; fix or note it first.
 - **Settings you can change**: `-TallyInterval`: Period to summarize. Default 0001128000100008 = since 12:00 AM. The class needs an interval in every query.
 - **Note**: NOT VERIFIED: the tally interval value.
@@ -318,7 +318,7 @@ Reports boot images that have command support (the F8 command prompt) enabled.
 Counts administrative users and, where the role names are returned, Full Administrators.
 
 - **Reads**: SMS_Admin (LogonName, IsGroup, RoleNames).
-- **Decides**: Warning when Full Administrators exceed -MaxFullAdministrators. Pass otherwise. Info when the role names come back empty (they may be a lazy property), with the plain count. Error when no administrator is returned.
+- **Decides**: Warning when Full Administrators exceed -MaxFullAdministrators. Pass otherwise. Info when the role names come back empty (they may be a lazy property), with the plain count. Investigate when no administrator is returned.
 - **Why**: a Full Administrator controls every managed device. Fewer is safer, and the list is what has to be reviewed before and after a migration.
 - **Settings you can change**: `-MaxFullAdministrators`: Limit. Default 5: this toolkit's convention, not a Microsoft limit.
 - **Note**: NOT VERIFIED: whether RoleNames is returned by a query. Names are counted, not returned in Data.

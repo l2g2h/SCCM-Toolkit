@@ -2,6 +2,11 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## 0.11.0 (2026-12-05)
+
+- **The status `Error` is renamed `Investigate`**, as decided by the maintainer. It means the check could not read what it needs or something went wrong in it. `Skipped` stays for "the account lacks access". Runs saved by older versions still load; their rows say `Error`.
+- The HTML report, the run script's summary and the Pester run use the new word.
+
 ## Pack 0.2.0 (2026-12-04)
 
 Sixteen more tests; the pack now covers all four themes (twenty-two tests).
