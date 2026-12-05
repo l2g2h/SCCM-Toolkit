@@ -2,6 +2,19 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## Pack 0.1.0 (2026-12-04)
+
+The Microsoft 365 half begins: a Maester pack in `maester-pack/configmgr-migration` (code `CMMIG`) and its run script `Invoke-CmMigrationPack.ps1`. Module version unchanged.
+
+- MP.CMMIG.2001 Windows devices in Intune by who manages them (information).
+- MP.CMMIG.2002 workloads Intune manages on co-managed devices (information).
+- MP.CMMIG.2003 Configuration Manager client health on co-managed devices.
+- MP.CMMIG.2004 co-managed devices have synced with Intune in the last 21 days.
+- MP.CMMIG.3001 Windows devices in Microsoft Entra ID by join type (information).
+- MP.CMMIG.3002 enabled Windows device objects are not stale (90 days).
+
+Validated with Maester 3.0's `Test-MtPack` and run offline against made-up devices. Not run against a tenant.
+
 ## 0.10.0 (2026-12-04)
 
 - **Skip handling.** `Invoke-SctAssessment` tests once what the account can read beyond the SMS Provider (`Test-SctAccess`), warns on screen naming the checks it will skip and why, carries on, and returns a row with the new status `Skipped` and the reason for each. `Get-SctCheck` has a `Requires` column. The HTML report, the run script's summary and the Pester run all show skipped checks apart from findings.

@@ -1,0 +1,9 @@
+{
+  "Id": "CMMIG.Migration",
+  "Name": "Configuration Manager to Intune migration readiness",
+  "Source": "Custom",
+  "Tags": [
+    "ConfigMgrMigration"
+  ],
+  "RequiresMaester": "3.0"
+}

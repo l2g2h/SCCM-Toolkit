@@ -7,6 +7,8 @@
 | `src/SccmToolkit/SccmToolkit.psm1` | The whole module: tables, checks, runner, output. Commented from top to bottom; start with the header |
 | `src/SccmToolkit/SccmToolkit.psd1` | The module manifest: version, the list of exported commands |
 | `Invoke-SccmAssessment.ps1` | The one-command run script: requirements, run, results into `.\Output\<time stamp>\`. Uses only the module's public commands |
+| `maester-pack/configmgr-migration/` | The Maester pack for the Microsoft 365 half. Has its own README with the layout and how to add a test |
+| `Invoke-CmMigrationPack.ps1` | The one-command run script for the pack |
 | `tests/SccmToolkit.Tests.ps1` | Unit tests (Pester 5). Never contact a site; every read is replaced with made-up Contoso data |
 | `checks/Site.Assessment.Tests.ps1` | Optional: runs the assessment against a live site and shows it as Pester tests |
 | `.github/workflows/test.yml` | Runs the unit tests on Windows PowerShell 5.1 and PowerShell 7 for every push and pull request |
@@ -136,6 +138,17 @@ Two things in the workflow look odd and are deliberate:
 - **There are two separate jobs instead of one job with a matrix.** A step's `shell:` cannot use the `matrix` value, and the shell is exactly what differs (`powershell` = 5.1, `pwsh` = 7).
 
 What the unit tests prove: the logic of each check, for the data shapes the tests invent. What they cannot prove: that a real site returns data in that shape. Only a run against a live site does that.
+
+## Testing the pack
+
+The pack is not covered by the GitHub test workflow yet. Check it by hand before every pull request that touches it:
+
+```powershell
+Import-Module <path to Maester>\powershell\Maester.psd1
+Test-MtPack .\maester-pack\configmgr-migration      # must say IsValid True
+```
+
+A run needs a tenant, or an offline stand-in: a small module named `Microsoft.Graph.Authentication` (same GUID as the real one, version 2.27.0) whose `Invoke-MgGraphRequest` answers from JSON files. Maester then loads and runs the pack with no network. Each answer must carry an `@odata.context` property. The stand-in is a test aid and is never committed.
 
 ## Versions
 
