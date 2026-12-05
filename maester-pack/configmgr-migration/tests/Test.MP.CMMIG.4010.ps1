@@ -17,17 +17,24 @@
     [OutputType([bool])]
     param()
 
-    $profiles = @(Invoke-MtGraphRequest -RelativeUri 'deviceManagement/windowsAutopilotDeploymentProfiles' -ApiVersion beta -QueryParameters @{ '$expand' = 'assignments' })
-    $rows = @(foreach ($profile in $profiles) { [pscustomobject]@{ Name = "$($profile.displayName)"; Assignment = (Get-CmMigrationAssignment -InputObject $profile) } })
-    $assigned = @($rows | Where-Object { $_.Assignment.Assigned })
-    $text = ''
-    if ($rows.Count -gt 0) {
-        $text = "`n`n| Autopilot deployment profile | Assigned to |`n| --- | --- |`n" + (($rows | ForEach-Object { "| $($_.Name) | $($_.Assignment.Text) |" }) -join "`n")
+    # Verdict rule: could not run = Investigate (catch below); ran and nothing configured = Failed.
+    try {
+        $profiles = @(Invoke-MtGraphRequest -RelativeUri 'deviceManagement/windowsAutopilotDeploymentProfiles' -ApiVersion beta -QueryParameters @{ '$expand' = 'assignments' })
+        $rows = @(foreach ($profile in $profiles) { [pscustomobject]@{ Name = "$($profile.displayName)"; Assignment = (Get-CmMigrationAssignment -InputObject $profile) } })
+        $assigned = @($rows | Where-Object { $_.Assignment.Assigned })
+        $text = ''
+        if ($rows.Count -gt 0) {
+            $text = "`n`n| Autopilot deployment profile | Assigned to |`n| --- | --- |`n" + (($rows | ForEach-Object { "| $($_.Name) | $($_.Assignment.Text) |" }) -join "`n")
+        }
+        if ($assigned.Count -gt 0) {
+            Add-MtTestResultDetail -Result ("Well done. $($assigned.Count) of $($rows.Count) Windows Autopilot deployment profiles are assigned." + $text)
+            return $true
+        }
+        Add-MtTestResultDetail -Result ("No Windows Autopilot deployment profile is assigned ($($rows.Count) exist). Nothing in Intune replaces the site's operating system deployment task sequences for new or reset devices. Windows Autopilot device preparation policies are a newer alternative and are not read by this test." + $text)
+        return $false
     }
-    if ($assigned.Count -gt 0) {
-        Add-MtTestResultDetail -Result ("Well done. $($assigned.Count) of $($rows.Count) Windows Autopilot deployment profiles are assigned." + $text)
-        return $true
+    catch {
+        Add-CmMigrationCouldNotRun -ErrorRecord $_ -Hint 'The read needs DeviceManagementServiceConfig.Read.All.'
+        return $false
     }
-    Add-MtTestResultDetail -Investigate -Result ("No Windows Autopilot deployment profile is assigned ($($rows.Count) exist). Nothing in Intune replaces the site's operating system deployment task sequences for new or reset devices. Windows Autopilot device preparation policies are a newer alternative and are not read by this test." + $text)
-    return $false
 }

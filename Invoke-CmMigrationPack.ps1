@@ -144,12 +144,12 @@ $wanted = @(
     @{ Scope = 'DeviceManagementServiceConfig.Read.All'; Or = @('DeviceManagementServiceConfig.ReadWrite.All'); Tests = 'enrollment tests (1003 to 1005) and the Autopilot test (4010)' }
     @{ Scope = 'DeviceManagementConfiguration.Read.All'; Or = @('DeviceManagementConfiguration.ReadWrite.All'); Tests = 'compliance, configuration and update ring tests (4002 to 4004)' }
     @{ Scope = 'DeviceManagementApps.Read.All'; Or = @('DeviceManagementApps.ReadWrite.All'); Tests = 'the Win32 app test (4006)' }
-    @{ Scope = 'Policy.Read.All'; Or = @(); Tests = 'the automatic enrollment test (1002), which is then skipped with the manual steps' }
+    @{ Scope = 'Policy.Read.All'; Or = @(); Tests = 'the automatic enrollment test (1002), which then ends as Investigate with the manual steps' }
 )
 foreach ($item in $wanted) {
     $held = @(@($item.Scope) + @($item.Or) | Where-Object { $scopes -contains $_ })
     if ($held.Count -eq 0) {
-        Write-Warning "The Graph session does not hold $($item.Scope). Affected: $($item.Tests). The other tests continue."
+        Write-Warning "The Graph session does not hold $($item.Scope). Affected: $($item.Tests). Those end as Investigate; the other tests continue."
     }
 }
 

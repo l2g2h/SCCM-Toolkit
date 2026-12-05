@@ -11,13 +11,14 @@
 
     With several IDs the worst outcome wins: any failure fails the calling test, otherwise any
     Investigate makes it Investigate, otherwise it passes when at least one test passed. Tests that
-    could not run are listed; when none could run the calling test is skipped with their reasons.
+    could not run are listed; when none could run the calling test ends as Investigate with their reasons
+    (this pack's rule: could not run = Investigate; ran and nothing configured = Failed).
 
     .PARAMETER Id
     The IDs of Maester's built-in tests, for example MT.1174.
 
     .OUTPUTS
-    $true when the outcome is a pass, $false when it is a failure or needs investigation, nothing when skipped.
+    $true when the outcome is a pass, $false when it is a failure, needs investigation, or could not run.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -57,8 +58,9 @@
     }
 
     if (($failed + $investigate + $passed) -eq 0) {
-        Add-MtTestResultDetail -SkippedBecause Custom -SkippedCustomReason ("Maester's own test could not run: " + ($notRun -join ' | '))
-        return $null
+        # Verdict rule of this pack: a test that could not run ends as Investigate, with the reason.
+        Add-MtTestResultDetail -Investigate -Result ("This test could not run, so it says nothing about the tenant yet. Maester's own test did not run: " + ($notRun -join ' | '))
+        return $false
     }
 
     $text = "Result of Maester's own tests:`n`n" + ($sections -join "`n`n")
