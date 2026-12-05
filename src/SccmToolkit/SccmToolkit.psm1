@@ -281,6 +281,142 @@ function Test-SctInactiveClient {
         -Summary "$inactive of $total clients are inactive ($percent%). Limit: $MaxInactivePercent%."
 }
 
+function Test-SctClientOperatingSystem {
+    <#
+    .SYNOPSIS
+    Counts clients by server and workstation operating systems.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.CLIENT.006'; $name = 'Servers and workstations among clients'; $area = 'Client deployment'
+    $source = 'https://learn.microsoft.com/azure/azure-arc/servers/modernize-server-management'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT ResourceId, OperatingSystemNameandVersion FROM SMS_R_System WHERE Client = 1')
+    $total = $rows.Count
+    $servers = @($rows | Where-Object { [string]$_.OperatingSystemNameandVersion -match 'Server' }).Count
+    $workstations = @($rows | Where-Object { [string]$_.OperatingSystemNameandVersion -match 'Workstation' }).Count
+    $data = [pscustomobject]@{ Total = $total; Workstations = $workstations; Servers = $servers; Other = ($total - $servers - $workstations) }
+    if ($total -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no client records.'
+    }
+    $summary = "$total clients: $workstations workstations, $servers servers, $($data.Other) other."
+    if ($servers -gt 0) { $summary = $summary + ' Servers need their own plan; Intune does not manage Windows Server in production.' }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctApplication {
+    <#
+    .SYNOPSIS
+    Counts applications, and how many are deployed, retired or superseded.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.001'; $name = 'Applications to replace'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/app-management/deployment/win32'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT CI_ID, IsDeployed, IsExpired, IsSuperseded, NumberOfDeploymentTypes FROM SMS_Application WHERE IsLatest = 1')
+    $deploymentTypes = 0
+    foreach ($row in $rows) { $deploymentTypes += [int]$row.NumberOfDeploymentTypes }
+    $data = [pscustomobject]@{
+        Total           = $rows.Count
+        Deployed        = @($rows | Where-Object { $_.IsDeployed }).Count
+        Retired         = @($rows | Where-Object { $_.IsExpired }).Count
+        Superseded      = @($rows | Where-Object { $_.IsSuperseded }).Count
+        DeploymentTypes = $deploymentTypes
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($data.Total) applications with $deploymentTypes deployment types: $($data.Deployed) deployed, $($data.Retired) retired, $($data.Superseded) superseded."
+}
+
+function Test-SctTaskSequence {
+    <#
+    .SYNOPSIS
+    Counts task sequences, and how many deploy an operating system.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.003'; $name = 'Task sequences to replace'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/autopilot/tutorial/autopilot-scenarios'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT PackageID, BootImageID FROM SMS_TaskSequencePackage')
+    $withBootImage = @($rows | Where-Object { [string]$_.BootImageID }).Count
+    $data = [pscustomobject]@{ Total = $rows.Count; WithBootImage = $withBootImage; WithoutBootImage = ($rows.Count - $withBootImage) }
+    $summary = "$($data.Total) task sequences: $withBootImage use a boot image (operating system deployment), $($data.WithoutBootImage) do not."
+    if ($data.Total -gt 0) { $summary = $summary + ' Task sequences have no direct Intune equivalent.' }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctSoftwareUpdatePoint {
+    <#
+    .SYNOPSIS
+    Reports whether the site has software update points.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SUP.001'; $name = 'Software update points in use'; $area = 'Software updates'
+    $source = 'https://learn.microsoft.com/intune/configmgr/sum/deploy-use/integrate-windows-update-client-policies'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query "SELECT ServerName, RoleName, SiteCode FROM SMS_SystemResourceList WHERE RoleName='SMS Software Update Point'")
+    $servers = @($rows | ForEach-Object { [string]$_.ServerName } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ Count = $servers.Count; Servers = $servers }
+    if ($servers.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no software update point.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($servers.Count) software update point(s). Devices that scan against WSUS need their scan source settings cleaned up before the site is removed."
+}
+
+function Test-SctSiteBackupTask {
+    <#
+    .SYNOPSIS
+    Reports whether the built-in site backup maintenance task is enabled.
+    .NOTES
+    An enabled task does not prove that the last backup succeeded.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SITE.002'; $name = 'Site backup task is enabled'; $area = 'Site'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/manage/backup-and-recovery'
+    $tasks = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT ItemName, TaskName, Enabled, DeviceName, DaysOfWeek FROM SMS_SCI_SQLTask WHERE SiteCode='{0}'" -f $SiteCode))
+    $task = $tasks | Where-Object { $_.TaskName -eq 'Backup SMS Site Server' -or $_.ItemName -eq 'Backup SMS Site Server' } | Select-Object -First 1
+    if (-not $task) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary 'The site backup task was not found in the site control data.'
+    }
+    $enabled = [bool]$task.Enabled
+    $data = [pscustomobject]@{ Enabled = $enabled; DaysOfWeek = $task.DaysOfWeek }
+    if ($enabled) {
+        $status = 'Pass'; $summary = 'The site backup task is enabled. This does not prove the last backup succeeded.'
+    }
+    else {
+        $status = 'Warning'; $summary = 'The site backup task is off. Confirm that another backup of the site database exists.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
 function Invoke-SctAssessment {
     <#
     .SYNOPSIS
@@ -301,6 +437,11 @@ function Invoke-SctAssessment {
         'SCT.COMGMT.001' = 'Test-SctCoManagement'
         'SCT.CLIENT.001' = 'Test-SctClientPush'
         'SCT.CLIENT.002' = 'Test-SctInactiveClient'
+        'SCT.CLIENT.006' = 'Test-SctClientOperatingSystem'
+        'SCT.SITE.002'   = 'Test-SctSiteBackupTask'
+        'SCT.SUP.001'    = 'Test-SctSoftwareUpdatePoint'
+        'SCT.REPL.001'   = 'Test-SctApplication'
+        'SCT.REPL.003'   = 'Test-SctTaskSequence'
     }
     foreach ($checkId in $checks.Keys) {
         $command = $checks[$checkId]
@@ -315,4 +456,5 @@ function Invoke-SctAssessment {
 }
 
 Export-ModuleMember -Function Invoke-SctAssessment, Test-SctSiteVersion, Test-SctCoManagement, Test-SctClientPush,
-    Test-SctInactiveClient, Get-SctSiteCode, Get-SctSupportTable, ConvertFrom-SctCoMgmtWorkloadFlag
+    Test-SctInactiveClient, Test-SctClientOperatingSystem, Test-SctSiteBackupTask, Test-SctSoftwareUpdatePoint,
+    Test-SctApplication, Test-SctTaskSequence, Get-SctSiteCode, Get-SctSupportTable, ConvertFrom-SctCoMgmtWorkloadFlag
