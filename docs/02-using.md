@@ -10,6 +10,8 @@
 | Access | A Configuration Manager administrative user that can read the site. The intent is that the built-in **Read-only Analyst** role is enough. This is **not yet confirmed**; if a check returns `Error` with an access message, note which one and try a broader role. |
 | Pester 5 | Only if you want the run shown as Pester tests. Optional. |
 
+Two checks (`SCT.SRV.001`, `SCT.SRV.002`) also read Windows on the site server (disks, local Administrators group). Run on the server itself, any account can; from another machine that needs local administrator rights on the server. Without it the run **warns at the start, names the checks it will skip, carries on**, and those checks come back as `Skipped` with the reason. `Get-SctCheck` shows what each check requires.
+
 The module makes no changes. It sends `SELECT` queries only.
 
 ## Get it
@@ -18,9 +20,34 @@ Download or clone https://github.com/l2g2h/SCCM-Toolkit and copy the folder to t
 
 If Windows blocks the files because they were downloaded: `Get-ChildItem -Recurse | Unblock-File`. If scripts are not allowed to run in this session: `Set-ExecutionPolicy -Scope Process RemoteSigned`.
 
-## Run it
+## Run it: the one command
 
-On the site server:
+On the site server, in the folder you copied:
+
+```powershell
+.\Invoke-SccmAssessment.ps1
+```
+
+From another machine, or with another account:
+
+```powershell
+.\Invoke-SccmAssessment.ps1 -SiteServer cm01.contoso.com -Credential (Get-Credential) -Title 'Contoso assessment'
+```
+
+The script shows five numbered steps as it works (requirements, run details, connect, one line per check, write results) and then says where the files are. It creates `.\Output\<yyyyMMdd-HHmmss>\` in the folder you ran it from, with:
+
+| File | For |
+|---|---|
+| `assessment.html` | The report to read or send |
+| `summary.md` | Counts, what needs attention, run details |
+| `results.json` | Keeping the run and comparing it with a later one |
+| `results.csv` | The same rows in Excel |
+
+It installs nothing and changes nothing on the site. `-Quiet` shows only the final summary; `-PassThru` also returns the rows. `Get-Help .\Invoke-SccmAssessment.ps1 -Full` has the rest. The `Output` folder is in `.gitignore`, so results cannot be committed here by accident.
+
+## Run it: by hand
+
+The script above only strings together the module's commands. To use them yourself, on the site server:
 
 ```powershell
 cd <folder you copied>
@@ -96,6 +123,8 @@ Every check returns one object with these properties:
 | `SiteCode` | The site the row is about |
 | `Source` | The Microsoft Learn page behind the check |
 | `DataSource` | `Documented` or `Undocumented`: whether Microsoft documents what the check reads |
+| `Verified` | `True` once the check has been compared with the console on a live site. `False` for every check today |
+| `VerifiedOn` | The Configuration Manager version it was verified on |
 | `Data` | The numbers and names behind the summary, as an object |
 | `CheckedAt` | When the check ran |
 
@@ -107,6 +136,7 @@ Every check returns one object with these properties:
 | `Warning` | Needs a decision or cleanup before or during the migration | Read the summary; plan it |
 | `Fail` | Broken or out of support right now | Fix before relying on the site |
 | `Info` | A count or a fact, with no judgement (how many applications, which discovery methods are on) | Use it for sizing and planning |
+| `Skipped` | The check was not run because the account lacks the access it needs (the word Pester and Maester use). The summary gives the reason | Not a finding. Run on the site server, or with local administrator rights there, to include it |
 | `Error` | The check could not read what it needs: no access, the data is missing, or this site's layout differs from what the check expects | Not a finding about the site. Note the message; it usually means access, or a check that needs correcting |
 
 ### What the priority words mean
@@ -118,6 +148,13 @@ Every check returns one object with these properties:
 | `Low` | Context |
 
 Priority is about the check, not the finding: a High check that passes is still listed as High.
+
+### "Documented" and "Verified" are two different things
+
+- `DataSource` answers: does Microsoft document what this check reads?
+- `Verified` answers: has someone seen this check give the right answer on a real site?
+
+A check can be documented and still unverified (today, all of them are unverified). The HTML report says at the top how many checks are unverified and has a Verified column.
 
 ### "Unconfirmed data source"
 

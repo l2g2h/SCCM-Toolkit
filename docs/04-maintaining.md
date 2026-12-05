@@ -6,6 +6,9 @@
 |---|---|
 | `src/SccmToolkit/SccmToolkit.psm1` | The whole module: tables, checks, runner, output. Commented from top to bottom; start with the header |
 | `src/SccmToolkit/SccmToolkit.psd1` | The module manifest: version, the list of exported commands |
+| `Invoke-SccmAssessment.ps1` | The one-command run script: requirements, run, results into `.\Output\<time stamp>\`. Uses only the module's public commands |
+| `maester-pack/configmgr-migration/` | The Maester pack for the Microsoft 365 half. Has its own README with the layout and how to add a test |
+| `Invoke-CmMigrationPack.ps1` | The one-command run script for the pack |
 | `tests/SccmToolkit.Tests.ps1` | Unit tests (Pester 5). Never contact a site; every read is replaced with made-up Contoso data |
 | `checks/Site.Assessment.Tests.ps1` | Optional: runs the assessment against a live site and shows it as Pester tests |
 | `.github/workflows/test.yml` | Runs the unit tests on Windows PowerShell 5.1 and PowerShell 7 for every push and pull request |
@@ -95,6 +98,15 @@ Describe 'Test-SctExample' {
 7. **Update the documents**: the check's entry in `docs/03-checks.md`, the table in `README.md`, a line in `CHANGELOG.md`, and `docs/07-status-and-roadmap.md` if it is unverified.
 8. **Raise the version** in the `.psd1` (see Versions below), open a pull request, and wait for both test jobs to pass.
 
+## A check that needs more than the SMS Provider
+
+Most checks need only a Configuration Manager role. A check that reads something else (so far: Windows on the site server, namespace `root\cimv2`) must not break the run for someone without that access:
+
+1. Read through `Get-SctCimData -Namespace 'root\cimv2'` inside `try`, and in `catch` return `New-SctResult -Status Skipped` with a summary that starts "Skipped:" and carries the error text. That keeps the check safe when it is called by itself.
+2. Add the check to `$script:SctRequiresTable` with the kind of access, its name and its area. `Invoke-SctAssessment` then tests that access once, warns, and returns the Skipped row without calling the check.
+3. A new kind of access (for example SQL Server) needs a new property on the object `Test-SctAccess` returns, tested with one harmless read, and a line in the warning.
+4. Unit test both paths: the read works, and the read throws.
+
 ## Rules for the code, with the reason for each
 
 | Rule | Reason |
@@ -127,6 +139,17 @@ Two things in the workflow look odd and are deliberate:
 
 What the unit tests prove: the logic of each check, for the data shapes the tests invent. What they cannot prove: that a real site returns data in that shape. Only a run against a live site does that.
 
+## Testing the pack
+
+The pack is not covered by the GitHub test workflow yet. Check it by hand before every pull request that touches it:
+
+```powershell
+Import-Module <path to Maester>\powershell\Maester.psd1
+Test-MtPack .\maester-pack\configmgr-migration      # must say IsValid True
+```
+
+A run needs a tenant, or an offline stand-in: a small module named `Microsoft.Graph.Authentication` (same GUID as the real one, version 2.27.0) whose `Invoke-MgGraphRequest` answers from JSON files. Maester then loads and runs the pack with no network. Each answer must carry an `@odata.context` property. The stand-in is a test aid and is never committed.
+
 ## Versions
 
 `ModuleVersion` in the `.psd1`, `major.minor.patch`:
@@ -153,7 +176,7 @@ A site newer than the table is reported as `Info` ("update the table"), never as
 The first run against a real site will correct several checks. For each check marked `Undocumented` or NOT VERIFIED:
 
 1. Compare the result with the console (the table in [02-using.md](02-using.md#checking-the-answers-against-the-console)).
-2. If it matches, remove the NOT VERIFIED note from its help and its line in [07-status-and-roadmap.md](07-status-and-roadmap.md). `DataSource` stays `Undocumented` if Microsoft still does not document the class: that word is about documentation, not about verification.
+2. If it matches, add the check to `$script:SctVerifiedTable` near the top of the module with the site's version (`'SCT.SITE.001' = '2509'`), remove the NOT VERIFIED note from its help and its line in [07-status-and-roadmap.md](07-status-and-roadmap.md), and adjust the "Verified marker" unit test that expects zero verified checks. `DataSource` stays `Undocumented` if Microsoft still does not document the class: that word is about documentation, not about verification.
 3. If it does not match, list the real names read-only (for example `Get-CimInstance -Namespace root\sms\site_CON -Query "SELECT * FROM SMS_SCI_Component WHERE ComponentName LIKE '%DISCOVERY%'" | Select-Object -ExpandProperty Props`), correct the check, and add a unit test with the real shape (names replaced by Contoso).
 
 Paste lab output into a private place, never into GitHub.

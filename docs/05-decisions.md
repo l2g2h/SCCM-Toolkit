@@ -4,6 +4,18 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 ## 2026-12-04
 
+**The Microsoft 365 half is one Maester pack in this repository, code `CMMIG`, with themes as number ranges.** (Maintainer.) One install and one run, like the maintainer's other pack; the range tells the theme (1xxx enrollment, 2xxx co-management, 3xxx join state, 4xxx replacement coverage). Folder `maester-pack/configmgr-migration`.
+
+**Pack limits: 21 days without an Intune sync, 90 days without an Entra sign-in.** (Maintainer.) Set in one helper, `Get-CmMigrationLimit`.
+
+**Before any limit or convention is chosen, look at what the reference tools do and report it.** (Maintainer, standing.) The maintainer then decides. Applies to the module and the pack.
+
+**Count rows in the pack pass with severity Info and the numbers; rows where a person must act use Investigate.** (**Convention**, provisional.) This is how Maester's own information tests and the maintainer's other pack behave. The maintainer asked for the comparison with the reference tools and has not confirmed this yet; it is one attribute and one return value per test to change.
+
+**Each check carries a "verified on a live site" marker, separate from "documented by Microsoft".** (Maintainer.) One word was covering two different questions. `Verified` and `VerifiedOn` come from `$script:SctVerifiedTable`, which is empty until the first live run; reports say how many checks are unverified.
+
+**One command runs everything and writes into `.\Output\<time stamp>\`.** (Maintainer.) `Invoke-SccmAssessment.ps1` follows the same pattern as the maintainer's other assessment projects: numbered steps shown as they happen, requirements checked first, results in an Output folder where the script is run, and that folder kept out of Git.
+
 **Extensive documentation and commented code are part of every change.** (Maintainer.) The knowledge behind the project must live in the repository, not in the conversations that produced it. Every check carries full help; every design choice lands on this page.
 
 **Checks that need more than read-only access run in the same run and are skipped when access is denied.** (Maintainer.) Some hardening checks need local administrator rights on a site server or access to SQL Server. They will be part of the normal run and report "not assessed" when the account lacks the access, instead of being a separate script. Not built yet; the status word for "not assessed" is still to be chosen.
@@ -40,6 +52,20 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 **Every change is its own pull request, merged by the maintainer.** (Maintainer.) Small, reviewable steps with a record of what changed and why.
 
+## Decided 2026-12-04: what to do when a check lacks access
+
+**The run tests access once at the start, warns on screen naming the checks it will skip and why, carries on, and gives each skipped check a row with status `Skipped` and the reason.** (Maintainer, after asking what the reference tools do.) The word is `Skipped` because Pester and Maester use it, so both halves of a migration report read alike. The report shows the count at the top; the run script repeats it at the end. Built in 0.10.0 (`Test-SctAccess`, `$script:SctRequiresTable`). What the reference tools do (read from their code on 2026-12-04, nothing copied):
+
+| Tool | What it does without the access it wants |
+|---|---|
+| cmhealth, CMHealthCheck (MIT) | Refuse to start: `#requires -RunAsAdministrator` |
+| HealthCheckToolkit Community (GPL) | Writes "[Not Administrator]" to its log and carries on; affected data is simply missing from the report |
+| SQL Server First Responder Kit, `sp_Blitz` (MIT) | Tests its permissions up front when the login is not sysadmin, skips the checks it cannot run, and carries on |
+| Testimo (licence unconfirmed) | Has a `Skipped` result, counted and coloured separately in its report |
+| Maester (MIT) | A test can end as `Skipped` with a reason; the report shows skipped tests apart from passed and failed |
+
+The toolkit follows `sp_Blitz` and Maester. Refusing to start loses every check that would have worked; carrying on silently leaves a gap nobody notices.
+
 ## Conventions still open to question
 
 | Convention | Value | Where |
@@ -48,5 +74,7 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 | Full Administrator limit | 5 | `Test-SctAdministrator -MaxFullAdministrators` |
 | Support warning window | 90 days | `Test-SctSiteVersion -WarnDays` |
 | Priority rule | See above | `$script:SctCheckTable` |
-| Status words | Pass, Warning, Fail, Info, Error | `New-SctResult` |
+| Site server disk limits | Warning below 20% free, Fail below 10% (maintainer, 2026-12-04) | `Test-SctSiteServerDisk -WarnPercent -FailPercent` |
+| Incremental collections | Warning above 125, Fail above 200 (maintainer, 2026-12-04) | `Test-SctIncrementalCollection -MaxIncremental -FailIncremental` |
+| Status words | Pass, Warning, Fail, Info, Error, Skipped | `New-SctResult` |
 | One module file | `SccmToolkit.psm1` holds everything | May need splitting into one file per check as it grows |

@@ -2,6 +2,51 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## 0.10.1 (2026-12-04)
+
+Default limits changed, as decided by the maintainer:
+
+- SCT.SRV.001 site server disks: warning below 20% free (was 15), fail below 10% (was 5).
+- SCT.COLL.001 incremental collections: warning above 125 (was 200), and a new fail limit above 200 (`-FailIncremental`).
+- Full Administrators stays at 5.
+
+## Pack 0.1.0 (2026-12-04)
+
+The Microsoft 365 half begins: a Maester pack in `maester-pack/configmgr-migration` (code `CMMIG`) and its run script `Invoke-CmMigrationPack.ps1`. Module version unchanged.
+
+- MP.CMMIG.2001 Windows devices in Intune by who manages them (information).
+- MP.CMMIG.2002 workloads Intune manages on co-managed devices (information).
+- MP.CMMIG.2003 Configuration Manager client health on co-managed devices.
+- MP.CMMIG.2004 co-managed devices have synced with Intune in the last 21 days.
+- MP.CMMIG.3001 Windows devices in Microsoft Entra ID by join type (information).
+- MP.CMMIG.3002 enabled Windows device objects are not stale (90 days).
+
+Validated with Maester 3.0's `Test-MtPack` and run offline against made-up devices. Not run against a tenant.
+
+## 0.10.0 (2026-12-04)
+
+- **Skip handling.** `Invoke-SctAssessment` tests once what the account can read beyond the SMS Provider (`Test-SctAccess`), warns on screen naming the checks it will skip and why, carries on, and returns a row with the new status `Skipped` and the reason for each. `Get-SctCheck` has a `Requires` column. The HTML report, the run script's summary and the Pester run all show skipped checks apart from findings.
+- SCT.SRV.001 site server disks have free space (warning below 15% free, fail below 5%).
+- SCT.SRV.002 members of the local Administrators group of the site server.
+- 33 checks.
+
+## 0.9.0 (2026-12-04)
+
+Seven checks on data Microsoft documents (31 checks in total). Check Ids in new areas `BG` and `COLL`, and `REPL.010` / `REPL.012`, were chosen to stay clear of the numbers proposed in the project's check list.
+
+- SCT.BG.001 boundary groups without boundaries or site systems.
+- SCT.COLL.001 incrementally updated collections against Microsoft's guidance of about 200.
+- SCT.COLL.002 collections that carry collection variables (a place secrets are kept).
+- SCT.SUP.002 automatic deployment rules, and enabled rules whose last run failed.
+- SCT.REPL.010 classic packages to replace.
+- SCT.REPL.012 deployments by type.
+- SCT.OPS.005 distribution point groups with content errors.
+
+## 0.8.0 (2026-12-04)
+
+- `Invoke-SccmAssessment.ps1`: one command that checks requirements, runs every check with progress on screen, and writes `results.json`, `results.csv`, `assessment.html` and `summary.md` into `.\Output\<time stamp>\`. `Output/` is in `.gitignore`.
+- `Verified` and `VerifiedOn` on every result row and in `Get-SctCheck`: whether a check has been confirmed on a live site, separate from whether Microsoft documents its data. All checks are unverified today. The HTML report says how many and has a Verified column; saved JSON carries both.
+
 ## 0.7.1 (2026-12-04)
 
 Documentation and comments only; no change in behaviour.

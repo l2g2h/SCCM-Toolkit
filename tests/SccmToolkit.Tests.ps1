@@ -118,10 +118,13 @@ Describe 'ConvertFrom-SctCoMgmtWorkloadFlag' {
 Describe 'Invoke-SctAssessment' {
     It 'returns one row per check and turns a failed read into an Error row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access denied' }
-        $rows = @(Invoke-SctAssessment -SiteCode CON)
+        # 3>$null: the run warns about the checks it skips; that warning is tested further down.
+        $rows = @(Invoke-SctAssessment -SiteCode CON 3>$null)
         $rows.Count | Should -Be (Get-SctCheck).Count
         $rows[0].Priority | Should -Not -BeNullOrEmpty
-        ($rows | Where-Object { $_.Status -ne 'Error' }).Count | Should -Be 0
+        # Checks that read Windows on the server are Skipped when that is refused; every other check is Error.
+        @($rows | Where-Object { $_.Status -notin @('Error', 'Skipped') }).Count | Should -Be 0
+        @($rows | Where-Object { $_.Status -eq 'Skipped' }).Count | Should -Be 2
     }
 }
 
@@ -543,5 +546,317 @@ Describe 'Saving, reporting and comparing results' {
         $html | Should -Not -Match '<b>5</b>'
         $html | Should -Match 'unconfirmed data source'
         $html.IndexOf('SCT.A.002') | Should -BeLessThan $html.IndexOf('SCT.A.001')
+    }
+}
+
+Describe 'Verified marker' {
+    It 'is on every row of the check list and is false until a check is confirmed on a live site' {
+        $checks = @(Get-SctCheck)
+        $checks.Count | Should -BeGreaterThan 20
+        @($checks | Where-Object { $null -eq $_.Verified }).Count | Should -Be 0
+        # Nothing has been verified yet. When the first check is, change this expectation with it.
+        @($checks | Where-Object { $_.Verified }).Count | Should -Be 0
+    }
+    It 'is carried on a result row' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ BoundaryID = 1; GroupCount = 1 } }
+        $r = Test-SctBoundaryWithoutGroup -SiteCode CON
+        $r.Verified | Should -Be $false
+        $r.PSObject.Properties.Name | Should -Contain 'VerifiedOn'
+    }
+    It 'is shown in the HTML report' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ BoundaryID = 1; GroupCount = 1 } }
+        $path = Join-Path $TestDrive 'verified.html'
+        Test-SctBoundaryWithoutGroup -SiteCode CON | Export-SctHtmlReport -Path $path | Out-Null
+        $html = Get-Content -LiteralPath $path -Raw
+        $html | Should -Match '1 of 1 checks have not yet been verified against a live site'
+        $html | Should -Match '<th>Verified</th>'
+    }
+}
+
+Describe 'Invoke-SccmAssessment.ps1 (the one-command run script)' {
+    It 'runs every check and writes the four result files into a time-stamped folder' {
+        # Made-up site: only the site row answers; every other read returns nothing.
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM SMS_Site ') { [pscustomobject]@{ SiteCode = 'CON'; Version = '5.00.9141.1000'; BuildNumber = 9141; Type = 2 } }
+        }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $script = Join-Path $PSScriptRoot '..\Invoke-SccmAssessment.ps1'
+        $out = Join-Path $TestDrive 'Output'
+        $rows = @(& $script -SiteCode CON -OutputRoot $out -Quiet -PassThru 6>$null 3>$null)
+        $rows.Count | Should -Be @(Get-SctCheck).Count
+        $run = @(Get-ChildItem -LiteralPath $out -Directory)
+        $run.Count | Should -Be 1
+        $run[0].Name | Should -Match '^\d{8}-\d{6}$'
+        foreach ($name in 'results.json', 'results.csv', 'assessment.html', 'summary.md') {
+            Join-Path $run[0].FullName $name | Should -Exist
+        }
+        @(Import-SctResult (Join-Path $run[0].FullName 'results.json')).Count | Should -Be $rows.Count
+        @(Import-Csv (Join-Path $run[0].FullName 'results.csv')).Count | Should -Be $rows.Count
+        (Get-Content (Join-Path $run[0].FullName 'summary.md') -Raw) | Should -Match 'site code: CON'
+    }
+}
+
+Describe 'Runs saved by an older version' {
+    It 'can still be reported on although their rows have no Verified property' {
+        $old = [pscustomobject]@{ Id = 'SCT.SITE.001'; Name = 'Site version is in support'; Area = 'Site'; Priority = 'Medium'; Status = 'Pass'
+            Summary = 'Version 2509 is supported.'; SiteCode = 'CON'; Source = ''; DataSource = 'Documented'; Data = $null; CheckedAt = (Get-Date) }
+        $html = Join-Path $TestDrive 'old.html'; $json = Join-Path $TestDrive 'old.json'
+        { $old | Export-SctHtmlReport -Path $html | Out-Null } | Should -Not -Throw
+        { $old | Export-SctResult -Path $json | Out-Null } | Should -Not -Throw
+        (Import-SctResult $json)[0].Verified | Should -Be $false
+    }
+}
+
+Describe 'Test-SctBoundaryGroup' {
+    It 'warns when a boundary group has no site systems or no boundaries' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ GroupID = 1; MemberCount = 3; SiteSystemCount = 2 }
+            [pscustomobject]@{ GroupID = 2; MemberCount = 0; SiteSystemCount = 1 }
+            [pscustomobject]@{ GroupID = 3; MemberCount = 4; SiteSystemCount = 0 }
+        }
+        $r = Test-SctBoundaryGroup -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.WithoutBoundaries | Should -Be 1
+        $r.Data.WithoutSiteSystems | Should -Be 1
+    }
+    It 'passes when every group has both' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ GroupID = 1; MemberCount = 3; SiteSystemCount = 2 } }
+        (Test-SctBoundaryGroup -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'returns Info when there are no boundary groups' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctBoundaryGroup -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
+
+Describe 'Test-SctIncrementalCollection' {
+    It 'counts refresh types 4 and 6 as incremental and passes under the limit' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00001'; RefreshType = 1 }
+            [pscustomobject]@{ CollectionID = 'CON00002'; RefreshType = 2 }
+            [pscustomobject]@{ CollectionID = 'CON00003'; RefreshType = 4 }
+            [pscustomobject]@{ CollectionID = 'CON00004'; RefreshType = 6 }
+        }
+        $r = Test-SctIncrementalCollection -SiteCode CON
+        $r.Status | Should -Be 'Pass'
+        $r.Data.Incremental | Should -Be 2
+    }
+    It 'fails above the fail limit' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00003'; RefreshType = 4 }
+            [pscustomobject]@{ CollectionID = 'CON00004'; RefreshType = 6 }
+        }
+        (Test-SctIncrementalCollection -SiteCode CON -MaxIncremental 0 -FailIncremental 1).Status | Should -Be 'Fail'
+    }
+    It 'uses 125 and 200 as its default limits' {
+        $command = Get-Command Test-SctIncrementalCollection
+        $command.ScriptBlock.Ast.Body.ParamBlock.Parameters.Where({ $_.Name.VariablePath.UserPath -eq 'MaxIncremental' }).DefaultValue.Value | Should -Be 125
+        $command.ScriptBlock.Ast.Body.ParamBlock.Parameters.Where({ $_.Name.VariablePath.UserPath -eq 'FailIncremental' }).DefaultValue.Value | Should -Be 200
+    }
+    It 'warns above the limit' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00003'; RefreshType = 4 }
+            [pscustomobject]@{ CollectionID = 'CON00004'; RefreshType = 6 }
+        }
+        (Test-SctIncrementalCollection -SiteCode CON -MaxIncremental 1).Status | Should -Be 'Warning'
+    }
+    It 'returns Info when the refresh type is not returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00001'; RefreshType = $null }
+            [pscustomobject]@{ CollectionID = 'CON00002'; RefreshType = $null }
+        }
+        $r = Test-SctIncrementalCollection -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.RefreshTypeReturned | Should -Be $false
+    }
+}
+
+Describe 'Test-SctCollectionVariable' {
+    It 'warns and adds up the variables' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00010'; CollectionVariablesCount = 2 }
+            [pscustomobject]@{ CollectionID = 'CON00011'; CollectionVariablesCount = 1 }
+        }
+        $r = Test-SctCollectionVariable -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.CollectionsWithVariables | Should -Be 2
+        $r.Data.Variables | Should -Be 3
+    }
+    It 'passes when no collection has variables' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctCollectionVariable -SiteCode CON).Status | Should -Be 'Pass'
+    }
+}
+
+Describe 'Test-SctAutoDeploymentRule' {
+    It 'warns when an enabled rule failed on its last run' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ AutoDeploymentID = 1; AutoDeploymentEnabled = $true; LastErrorCode = 0; IsServicingPlan = $false }
+            [pscustomobject]@{ AutoDeploymentID = 2; AutoDeploymentEnabled = $true; LastErrorCode = -2016409844; IsServicingPlan = $false }
+        }
+        $r = Test-SctAutoDeploymentRule -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.EnabledFailing | Should -Be 1
+    }
+    It 'ignores a failed rule that is disabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ AutoDeploymentID = 1; AutoDeploymentEnabled = $true; LastErrorCode = 0; IsServicingPlan = $true }
+            [pscustomobject]@{ AutoDeploymentID = 2; AutoDeploymentEnabled = $false; LastErrorCode = 5; IsServicingPlan = $false }
+        }
+        $r = Test-SctAutoDeploymentRule -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Enabled | Should -Be 1
+        $r.Data.ServicingPlans | Should -Be 1
+    }
+    It 'returns Info when there are no rules' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctAutoDeploymentRule -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
+
+Describe 'Test-SctPackage' {
+    It 'counts classic packages' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ PackageID = 'CON00020' }; [pscustomobject]@{ PackageID = 'CON00021' } }
+        $r = Test-SctPackage -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Packages | Should -Be 2
+    }
+    It 'reports zero without the replacement sentence' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        $r = Test-SctPackage -SiteCode CON
+        $r.Data.Packages | Should -Be 0
+        $r.Summary | Should -Be '0 classic packages.'
+    }
+}
+
+Describe 'Test-SctDeployment' {
+    It 'counts deployments by type and puts unknown types under other' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ DeploymentID = 'a'; FeatureType = 1 }
+            [pscustomobject]@{ DeploymentID = 'b'; FeatureType = 1 }
+            [pscustomobject]@{ DeploymentID = 'c'; FeatureType = 5 }
+            [pscustomobject]@{ DeploymentID = 'd'; FeatureType = 7 }
+            [pscustomobject]@{ DeploymentID = 'e'; FeatureType = 11 }
+        }
+        $r = Test-SctDeployment -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Total | Should -Be 5
+        $r.Data.Applications | Should -Be 2
+        $r.Data.SoftwareUpdates | Should -Be 1
+        $r.Data.TaskSequences | Should -Be 1
+        $r.Data.Programs | Should -Be 0
+        $r.Data.Other | Should -Be 1
+    }
+}
+
+Describe 'Test-SctContentDistribution' {
+    It 'warns when a distribution point group reports errors' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ GroupID = 'g1'; NumberErrors = 0; NumberInProgress = 1; NumberSuccess = 40 }
+            [pscustomobject]@{ GroupID = 'g2'; NumberErrors = 3; NumberInProgress = 0; NumberSuccess = 12 }
+        }
+        $r = Test-SctContentDistribution -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.GroupsWithErrors | Should -Be 1
+        $r.Data.Errors | Should -Be 3
+        $r.Data.InProgress | Should -Be 1
+    }
+    It 'passes when no group reports errors' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ GroupID = 'g1'; NumberErrors = 0; NumberInProgress = 0; NumberSuccess = 40 } }
+        (Test-SctContentDistribution -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'returns Info when there are no distribution point groups' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctContentDistribution -SiteCode CON).Status | Should -Be 'Info'
+    }
+}
+
+Describe 'Skipping checks the account has no access for' {
+    It 'warns once, carries on, and returns a Skipped row with the reason for each check it could not run' {
+        # The SMS Provider answers (with nothing); Windows on the server refuses.
+        Mock -ModuleName SccmToolkit Get-SctCimData { if ($Namespace -eq 'root\cimv2') { throw 'Access is denied.' } }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $all = @(Invoke-SctAssessment -SiteCode CON 3>&1)
+        $warnings = @($all | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+        $rows = @($all | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
+        $warnings.Count | Should -Be 1
+        "$($warnings[0])" | Should -Match 'SCT\.SRV\.001'
+        "$($warnings[0])" | Should -Match 'The other checks continue'
+        $rows.Count | Should -Be @(Get-SctCheck).Count
+        $skipped = @($rows | Where-Object { $_.Status -eq 'Skipped' })
+        $skipped.Count | Should -Be 2
+        $skipped[0].Name | Should -Be 'Site server disks have free space'
+        $skipped[0].Summary | Should -Match 'Access is denied'
+    }
+    It 'does not warn when the access is there' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        Mock -ModuleName SccmToolkit Get-SctPolicyXml { }
+        $all = @(Invoke-SctAssessment -SiteCode CON 3>&1)
+        @($all | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 0
+    }
+    It 'lists what each check requires' {
+        (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SRV.001' }).Requires | Should -Be 'ServerWmi'
+        (Get-SctCheck | Where-Object { $_.Id -eq 'SCT.SITE.001' }).Requires | Should -Be 'Provider'
+    }
+    It 'shows skipped checks in the HTML report' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
+        $path = Join-Path $TestDrive 'skipped.html'
+        Test-SctSiteServerDisk -SiteCode CON | Export-SctHtmlReport -Path $path | Out-Null
+        (Get-Content -LiteralPath $path -Raw) | Should -Match '1 check\(s\) were skipped'
+    }
+}
+
+Describe 'Test-SctSiteServerDisk' {
+    BeforeEach {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ DeviceID = 'C:'; Size = 100GB; FreeSpace = 40GB }
+            [pscustomobject]@{ DeviceID = 'E:'; Size = 200GB; FreeSpace = 8GB }
+            [pscustomobject]@{ DeviceID = 'Z:'; Size = 0; FreeSpace = 0 }
+        }
+    }
+    It 'fails when a disk is below the fail limit and ignores a disk with no size' {
+        $r = Test-SctSiteServerDisk -SiteCode CON
+        $r.Status | Should -Be 'Fail'
+        @($r.Data).Count | Should -Be 2
+        ($r.Data | Where-Object { $_.Drive -eq 'E:' }).FreePercent | Should -Be 4
+    }
+    It 'uses 20 and 10 percent as its default limits' {
+        # C: has 40% free and E: 4%. With only E: at 15% the default must warn (below 20) and not fail (not below 10).
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ DeviceID = 'E:'; Size = 200GB; FreeSpace = 30GB } }
+        (Test-SctSiteServerDisk -SiteCode CON).Status | Should -Be 'Warning'
+    }
+    It 'warns between the two limits' {
+        (Test-SctSiteServerDisk -SiteCode CON -FailPercent 2).Status | Should -Be 'Warning'
+    }
+    It 'passes above the warning limit' {
+        (Test-SctSiteServerDisk -SiteCode CON -FailPercent 2 -WarnPercent 3).Status | Should -Be 'Pass'
+    }
+    It 'is skipped, with the reason, when Windows on the server cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
+        $r = Test-SctSiteServerDisk -SiteCode CON
+        $r.Status | Should -Be 'Skipped'
+        $r.Summary | Should -Match 'Access is denied'
+    }
+}
+
+Describe 'Test-SctSiteServerAdministrator' {
+    It 'lists the members of the built-in Administrators group' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM Win32_Group ') { return [pscustomobject]@{ Domain = 'CM01'; Name = 'Administrators' } }
+            [pscustomobject]@{ PartComponent = [pscustomobject]@{ Domain = 'CONTOSO'; Name = 'CM Admins' } }
+            [pscustomobject]@{ PartComponent = [pscustomobject]@{ Domain = 'CM01'; Name = 'Administrator' } }
+        }
+        $r = Test-SctSiteServerAdministrator -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Count | Should -Be 2
+        $r.Data.Members | Should -Contain 'CONTOSO\CM Admins'
+    }
+    It 'is skipped when Windows on the server cannot be read' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access is denied.' }
+        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Skipped'
+    }
+    It 'returns Error when the group is not returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctSiteServerAdministrator -SiteCode CON).Status | Should -Be 'Error'
     }
 }

@@ -83,7 +83,37 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.SEC.002'; Command = 'Test-SctBootImageCommandSupport'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SEC.003'; Command = 'Test-SctAdministrator'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SEC.004'; Command = 'Test-SctForest'; Priority = 'Medium'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.BG.001'; Command = 'Test-SctBoundaryGroup'; Priority = 'Low'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.COLL.001'; Command = 'Test-SctIncrementalCollection'; Priority = 'Low'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.COLL.002'; Command = 'Test-SctCollectionVariable'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SUP.002'; Command = 'Test-SctAutoDeploymentRule'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.010'; Command = 'Test-SctPackage'; Priority = 'High'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.012'; Command = 'Test-SctDeployment'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.OPS.005'; Command = 'Test-SctContentDistribution'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SRV.001'; Command = 'Test-SctSiteServerDisk'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SRV.002'; Command = 'Test-SctSiteServerAdministrator'; Priority = 'Medium'; DataSource = 'Documented' }
 )
+
+# Checks that have been compared with the console on a live site, and the Configuration Manager version of
+# that site. "Verified" is a different thing from DataSource: DataSource says whether Microsoft documents what
+# a check reads; Verified says someone has seen the check give the right answer on a real site.
+# EMPTY ON PURPOSE as of 0.8.0: nothing has been run against a live site yet.
+# To mark a check verified, add a line such as:   'SCT.SITE.001' = '2509'
+# and remove its line from docs/07-status-and-roadmap.md in the same pull request.
+$script:SctVerifiedTable = @{
+}
+
+# What each check needs beyond reading the SMS Provider. A check that is not listed needs only the provider.
+#   ServerWmi = read access to Windows management data (namespace root\cimv2) on the site server. Run on the
+#               server itself, any account can read it; from another machine it needs local administrator
+#               rights on the server (that is how Windows guards remote WMI).
+# Invoke-SctAssessment tests each kind of access ONCE, warns which checks will be skipped, and carries on.
+# The word "Skipped" is the one Pester and Maester use, so both halves of a migration report read alike.
+# Name and Area are repeated here so that a skipped row carries the check's real name without running it.
+$script:SctRequiresTable = @{
+    'SCT.SRV.001' = @{ Access = 'ServerWmi'; Name = 'Site server disks have free space'; Area = 'Site server' }
+    'SCT.SRV.002' = @{ Access = 'ServerWmi'; Name = 'Local administrators of the site server'; Area = 'Site server' }
+}
 
 function Get-SctCimData {
     <#
@@ -142,8 +172,11 @@ function New-SctResult {
     knowing which check made them. Priority and DataSource are not passed in: they are looked up by Id in
     $script:SctCheckTable, so they are set in exactly one place.
 
+    Verified and VerifiedOn come from $script:SctVerifiedTable the same way.
+
     Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
     out of support now. Info = a count or a fact, no judgement. Error = the check could not read what it needs.
+    Skipped = the check was not run because the account lacks the access it needs; the summary gives the reason.
 
     Internal: not exported.
     .PARAMETER Id
@@ -168,7 +201,7 @@ function New-SctResult {
         [Parameter(Mandatory = $true)][string] $Id,
         [Parameter(Mandatory = $true)][string] $Name,
         [Parameter(Mandatory = $true)][string] $Area,
-        [Parameter(Mandatory = $true)][ValidateSet('Pass', 'Warning', 'Fail', 'Info', 'Error')][string] $Status,
+        [Parameter(Mandatory = $true)][ValidateSet('Pass', 'Warning', 'Fail', 'Info', 'Error', 'Skipped')][string] $Status,
         [Parameter(Mandatory = $true)][string] $Summary,
         [string] $SiteCode,
         [string] $Source,
@@ -178,6 +211,8 @@ function New-SctResult {
     $meta = $script:SctCheckTable | Where-Object { $_.Id -eq $Id } | Select-Object -First 1
     $priority = $null; $dataSource = $null
     if ($meta) { $priority = $meta.Priority; $dataSource = $meta.DataSource }
+    $verifiedOn = $null
+    if ($script:SctVerifiedTable.ContainsKey($Id)) { $verifiedOn = [string]$script:SctVerifiedTable[$Id] }
     [pscustomobject]@{
         PSTypeName = 'SccmToolkit.Result'   # type name, so a format file can be added later
         Id         = $Id
@@ -189,6 +224,8 @@ function New-SctResult {
         SiteCode   = $SiteCode
         Source     = $Source
         DataSource = $dataSource
+        Verified   = [bool]$verifiedOn      # has this check been confirmed on a live site?
+        VerifiedOn = $verifiedOn            # the Configuration Manager version it was confirmed on, or nothing
         Data       = $Data
         CheckedAt  = (Get-Date)
     }
@@ -1615,6 +1652,517 @@ function Test-SctBoundaryWithoutGroup {
         -Summary "All $($rows.Count) boundaries belong to a boundary group."
 }
 
+function Test-SctBoundaryGroup {
+    <#
+    .SYNOPSIS
+    Reports boundary groups that have no boundaries or no site systems.
+    .DESCRIPTION
+    Check SCT.BG.001.
+    READS: SMS_BoundaryGroup (Name, MemberCount, SiteSystemCount).
+    DECIDES: Warning when any boundary group has no boundaries or no site systems. Pass otherwise. Info when the site has no boundary groups.
+    WHY: a boundary group with no site systems gives its clients nowhere to get content or policy from, and one with no boundaries does nothing. Both are leftovers worth cleaning up before the boundaries are used to plan a migration by location.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctBoundaryGroup -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    Group names are not returned in Data, only counts.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_boundarygroup-server-wmi-class
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.BG.001'; $name = 'Boundary groups have boundaries and site systems'; $area = 'Site operations'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_boundarygroup-server-wmi-class'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT GroupID, MemberCount, SiteSystemCount FROM SMS_BoundaryGroup')
+    $noBoundaries = @($rows | Where-Object { [int]$_.MemberCount -eq 0 }).Count
+    $noSiteSystems = @($rows | Where-Object { [int]$_.SiteSystemCount -eq 0 }).Count
+    $data = [pscustomobject]@{ BoundaryGroups = $rows.Count; WithoutBoundaries = $noBoundaries; WithoutSiteSystems = $noSiteSystems }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no boundary groups.'
+    }
+    if ($noBoundaries -gt 0 -or $noSiteSystems -gt 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "Of $($rows.Count) boundary groups, $noSiteSystems have no site systems and $noBoundaries have no boundaries."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "All $($rows.Count) boundary groups have boundaries and site systems."
+}
+
+function Test-SctIncrementalCollection {
+    <#
+    .SYNOPSIS
+    Counts collections that use incremental updates and compares the count with Microsoft's guidance.
+    .DESCRIPTION
+    Check SCT.COLL.001.
+    READS: SMS_Collection (RefreshType). Microsoft documents the values 1 = manual, 2 = periodic, 4 = constant (incremental) update; 6 is periodic and incremental together.
+    DECIDES: Fail when more than -FailIncremental collections update incrementally. Warning when more than -MaxIncremental do. Pass otherwise. Info when no refresh type is returned (see the note).
+    WHY: Microsoft's best-practice page says to keep incrementally updated collections to about 200, because more can delay collection evaluation. Slow evaluation makes pilot and migration collections lag behind reality.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER MaxIncremental
+    Above this many incremental collections the check warns. Default 125: this toolkit's default, an early warning before Microsoft's number is reached.
+    .PARAMETER FailIncremental
+    Above this many the check fails. Default 200, the number in Microsoft's best-practice guidance.
+    .EXAMPLE
+    Test-SctIncrementalCollection -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: Microsoft marks RefreshType as a lazy property, so a query may return it empty. The check then reports Info instead of a wrong count.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [int] $MaxIncremental = 125,
+        [int] $FailIncremental = 200
+    )
+    $id = 'SCT.COLL.001'; $name = 'Incrementally updated collections are within the limit'; $area = 'Site operations'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT CollectionID, RefreshType FROM SMS_Collection')
+    # RefreshType is a lazy property. If no row carries a value, say so instead of reporting zero.
+    $withType = @($rows | Where-Object { $null -ne $_.RefreshType -and [string]$_.RefreshType -ne '' })
+    # 4 = incremental only, 6 = incremental and scheduled: test the "4" bit.
+    $incremental = @($withType | Where-Object { ([int]$_.RefreshType -band 4) -eq 4 }).Count
+    $data = [pscustomobject]@{ Collections = $rows.Count; Incremental = $null; RefreshTypeReturned = ($withType.Count -gt 0) }
+    if ($rows.Count -gt 0 -and $withType.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "$($rows.Count) collections. Their refresh type was not returned, so incremental collections could not be counted."
+    }
+    $data.Incremental = $incremental
+    if ($incremental -gt $FailIncremental) { $status = 'Fail' } elseif ($incremental -gt $MaxIncremental) { $status = 'Warning' } else { $status = 'Pass' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$incremental of $($rows.Count) collections update incrementally. Limits: warning above $MaxIncremental, fail above $FailIncremental (Microsoft's guidance is about $FailIncremental)."
+}
+
+function Test-SctCollectionVariable {
+    <#
+    .SYNOPSIS
+    Counts collections that have collection variables defined.
+    .DESCRIPTION
+    Check SCT.COLL.002.
+    READS: SMS_Collection (CollectionVariablesCount). Only the count per collection is read; variable names and values are not.
+    DECIDES: Warning when any collection has variables, with the number of collections and variables. Pass when none has.
+    WHY: collection variables are handed to task sequences and often hold passwords or keys. Misconfiguration Manager lists them as a place credentials are recovered from. They need reviewing, and removing when the site is decommissioned. Idea from Misconfiguration Manager; no code copied.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctCollectionVariable -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    The check cannot tell whether a variable holds a secret. It only tells you where to look: the collection properties, Collection Variables tab.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/core/clients/collections/sms_collection-server-wmi-class
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.COLL.002'; $name = 'Collections that carry variables'; $area = 'Security'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/core/clients/collections/sms_collection-server-wmi-class'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT CollectionID, CollectionVariablesCount FROM SMS_Collection WHERE CollectionVariablesCount > 0')
+    $variables = 0
+    foreach ($row in $rows) { $variables += [int]$row.CollectionVariablesCount }
+    $data = [pscustomobject]@{ CollectionsWithVariables = $rows.Count; Variables = $variables }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No collection has collection variables.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($rows.Count) collections carry $variables collection variables. Variables can hold passwords or keys for task sequences; review them."
+}
+
+function Test-SctAutoDeploymentRule {
+    <#
+    .SYNOPSIS
+    Counts automatic deployment rules and reports enabled rules whose last run failed.
+    .DESCRIPTION
+    Check SCT.SUP.002.
+    READS: SMS_AutoDeployment (AutoDeploymentEnabled, LastErrorCode, IsServicingPlan).
+    DECIDES: Warning when an enabled rule has a last error code other than 0. Info otherwise, with the counts. Info when there are no rules.
+    WHY: automatic deployment rules are how the site patches devices. Each enabled rule is something Intune update rings or Windows Autopatch has to take over, and a failing rule means devices may already be behind.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctAutoDeploymentRule -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    A last error code stays until the next successful run; a rule that failed once long ago and has not run since still counts.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/sum/sms_autodeployment-server-wmi-class
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SUP.002'; $name = 'Automatic deployment rules'; $area = 'Software updates'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/sum/sms_autodeployment-server-wmi-class'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT AutoDeploymentID, AutoDeploymentEnabled, LastErrorCode, IsServicingPlan FROM SMS_AutoDeployment')
+    $enabled = @($rows | Where-Object { $_.AutoDeploymentEnabled })
+    $failing = @($enabled | Where-Object { [int]$_.LastErrorCode -ne 0 }).Count
+    $data = [pscustomobject]@{
+        Rules          = $rows.Count
+        Enabled        = $enabled.Count
+        ServicingPlans = @($rows | Where-Object { $_.IsServicingPlan }).Count
+        EnabledFailing = $failing
+    }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no automatic deployment rules.'
+    }
+    if ($failing -gt 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "$failing of $($enabled.Count) enabled automatic deployment rules failed on their last run."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($rows.Count) automatic deployment rules, $($enabled.Count) enabled. Each enabled rule needs a replacement in Intune update policies."
+}
+
+function Test-SctPackage {
+    <#
+    .SYNOPSIS
+    Counts classic software distribution packages.
+    .DESCRIPTION
+    Check SCT.REPL.010.
+    READS: SMS_Package where PackageType = 0 (regular software distribution packages; other types are drivers, images and so on).
+    DECIDES: always Info, with the count.
+    WHY: classic packages and programs have no Intune equivalent. Each one still in use has to become a Win32 app or a script. This count sits beside the application count as the size of the repackaging job.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctPackage -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: that PackageType 0 excludes everything except classic packages. Whether a package is still deployed is not checked here.
+    .LINK
+    https://learn.microsoft.com/intune/app-management/deployment/win32
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.010'; $name = 'Packages to replace'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/app-management/deployment/win32'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT PackageID FROM SMS_Package WHERE PackageType = 0')
+    $data = [pscustomobject]@{ Packages = $rows.Count }
+    $summary = "$($rows.Count) classic packages."
+    if ($rows.Count -gt 0) { $summary = $summary + ' Packages have no Intune equivalent; each one in use becomes a Win32 app or a script.' }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctDeployment {
+    <#
+    .SYNOPSIS
+    Counts the deployments the site is running, by type.
+    .DESCRIPTION
+    Check SCT.REPL.012.
+    READS: SMS_DeploymentSummary (FeatureType). Types counted: 1 application, 2 program (classic package), 5 software update, 6 configuration baseline, 7 task sequence; anything else is "other".
+    DECIDES: always Info, with the count per type.
+    WHY: a deployment is something the site is actively doing to devices. The counts show what is really in use, as opposed to what merely exists, and so what stops when the client is removed.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctDeployment -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: the meaning of each FeatureType number, which is from general product knowledge.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.REPL.012'; $name = 'Deployments by type'; $area = 'Content to replace'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT DeploymentID, FeatureType FROM SMS_DeploymentSummary')
+    $types = @(
+        @{ Type = 1; Name = 'Applications'; Label = 'applications' }
+        @{ Type = 2; Name = 'Programs'; Label = 'programs' }
+        @{ Type = 5; Name = 'SoftwareUpdates'; Label = 'software updates' }
+        @{ Type = 6; Name = 'Baselines'; Label = 'configuration baselines' }
+        @{ Type = 7; Name = 'TaskSequences'; Label = 'task sequences' }
+    )
+    $data = [ordered]@{ Total = $rows.Count }
+    $known = 0; $parts = @()
+    foreach ($entry in $types) {
+        $count = @($rows | Where-Object { [int]$_.FeatureType -eq $entry.Type }).Count
+        $data[$entry.Name] = $count; $known += $count
+        $parts += "$($entry.Label) $count"
+    }
+    $data['Other'] = $rows.Count - $known
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data ([pscustomobject]$data) `
+        -Summary "$($rows.Count) deployments: $($parts -join ', '), other $($data['Other'])."
+}
+
+function Test-SctContentDistribution {
+    <#
+    .SYNOPSIS
+    Reports distribution point groups that have content in an error state.
+    .DESCRIPTION
+    Check SCT.OPS.005.
+    READS: SMS_DPGroupInfo (NumberErrors, NumberInProgress, NumberSuccess) for each distribution point group.
+    DECIDES: Warning when any group reports errors. Pass otherwise. Info when the site has no distribution point groups (content sent to single distribution points is not covered).
+    WHY: content that failed to reach its distribution points means installs fail in those locations, which shows up during a migration as "the app works here but not there".
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    Test-SctContentDistribution -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    NOT VERIFIED: that these counters match Monitoring > Distribution Status > Distribution Point Group Status in the console.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_dpgroupinfo-server-wmi-class
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.OPS.005'; $name = 'Content is distributed without errors'; $area = 'Site operations'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/sms_dpgroupinfo-server-wmi-class'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT GroupID, NumberErrors, NumberInProgress, NumberSuccess FROM SMS_DPGroupInfo')
+    $withErrors = @($rows | Where-Object { [int]$_.NumberErrors -gt 0 }).Count
+    $errors = 0; $inProgress = 0
+    foreach ($row in $rows) { $errors += [int]$row.NumberErrors; $inProgress += [int]$row.NumberInProgress }
+    $data = [pscustomobject]@{ Groups = $rows.Count; GroupsWithErrors = $withErrors; Errors = $errors; InProgress = $inProgress }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no distribution point groups, so group content status could not be read.'
+    }
+    if ($withErrors -gt 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "$withErrors of $($rows.Count) distribution point groups report content errors ($errors in total). $inProgress still in progress."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "None of the $($rows.Count) distribution point groups reports content errors. $inProgress still in progress."
+}
+
+function Test-SctAccess {
+    <#
+    .SYNOPSIS
+    Tests, once, what the current account can read beyond the SMS Provider.
+    .DESCRIPTION
+    Some checks need more than a Configuration Manager role: they read Windows itself on the site server.
+    This function tries one harmless read of each kind and reports what worked, so the run can warn up front
+    and skip the checks that cannot work, instead of failing one by one or stopping.
+
+    Returns one object: SiteServer, ServerWmi (true or false) and ServerWmiReason (the error text when false).
+    How other tools handle this was looked at first; see "what to do when a check lacks access" in
+    docs/05-decisions.md.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost.
+    .PARAMETER CimSession
+    An existing CIM session to that server.
+    .EXAMPLE
+    Test-SctAccess -SiteServer cm01.contoso.com
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $serverWmi = $true; $reason = $null
+    try {
+        # The smallest possible read of Windows management data. If this is refused, every ServerWmi check is.
+        [void]@(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession `
+                -Query 'SELECT Caption FROM Win32_OperatingSystem')
+    }
+    catch {
+        $serverWmi = $false; $reason = $_.Exception.Message
+    }
+    [pscustomobject]@{ SiteServer = $SiteServer; ServerWmi = $serverWmi; ServerWmiReason = $reason }
+}
+
+function Test-SctSiteServerDisk {
+    <#
+    .SYNOPSIS
+    Reports fixed disks on the site server that are low on free space.
+    .DESCRIPTION
+    Check SCT.SRV.001. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    READS: Win32_LogicalDisk where DriveType = 3 (fixed disks) in root\cimv2 on the site server.
+    DECIDES: Fail when any disk has less than -FailPercent free. Warning when any has less than -WarnPercent free. Pass otherwise. Skipped when Windows on the server cannot be read.
+    WHY: a full disk stops the site: inboxes back up, content cannot be distributed, the database stops growing. Every community health tool looked at checks this first.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .PARAMETER WarnPercent
+    Free space below this is a Warning. Default 20: this toolkit's default, not a Microsoft limit.
+    .PARAMETER FailPercent
+    Free space below this is a Fail. Default 10: this toolkit's default.
+    .EXAMPLE
+    Test-SctSiteServerDisk -SiteCode CON
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    Covers only the server named in -SiteServer, not every site system. Drive letters are returned in Data.
+    .LINK
+    https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        [double] $WarnPercent = 20,
+        [double] $FailPercent = 10
+    )
+    $id = 'SCT.SRV.001'; $name = 'Site server disks have free space'; $area = 'Site server'
+    $source = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk'
+    try {
+        $disks = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession `
+                -Query 'SELECT DeviceID, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType = 3')
+    }
+    catch {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
+            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+    }
+    $data = @(foreach ($disk in $disks) {
+            if ([double]$disk.Size -le 0) { continue }   # a disk with no size (empty card reader) says nothing
+            [pscustomobject]@{
+                Drive       = [string]$disk.DeviceID
+                SizeGB      = [math]::Round([double]$disk.Size / 1GB, 1)
+                FreeGB      = [math]::Round([double]$disk.FreeSpace / 1GB, 1)
+                FreePercent = [math]::Round(100 * [double]$disk.FreeSpace / [double]$disk.Size, 1)
+            }
+        })
+    if ($data.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary 'No fixed disks were returned for the site server.'
+    }
+    $lowest = $data | Sort-Object FreePercent | Select-Object -First 1
+    $failing = @($data | Where-Object { $_.FreePercent -lt $FailPercent }).Count
+    $warning = @($data | Where-Object { $_.FreePercent -lt $WarnPercent }).Count
+    if ($failing -gt 0) { $status = 'Fail' } elseif ($warning -gt 0) { $status = 'Warning' } else { $status = 'Pass' }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($data.Count) fixed disks. Least free: $($lowest.Drive) with $($lowest.FreePercent)% ($($lowest.FreeGB) GB). Limits: warning below $WarnPercent%, fail below $FailPercent%."
+}
+
+function Test-SctSiteServerAdministrator {
+    <#
+    .SYNOPSIS
+    Lists the members of the local Administrators group on the site server.
+    .DESCRIPTION
+    Check SCT.SRV.002. Needs ServerWmi access (see Test-SctAccess); returns Skipped with the reason without it.
+    READS: Win32_Group with SID S-1-5-32-544 (the built-in Administrators group, whatever its name is in the server's language), then Win32_GroupUser for its members, in root\cimv2 on the site server.
+    DECIDES: always Info, with the number of members and their names in Data. Skipped when Windows on the server cannot be read.
+    WHY: a local administrator of the site server can take over the whole hierarchy and every device it manages. Misconfiguration Manager treats the site server as a top-tier asset for that reason. The list is what has to be reviewed. Idea from Misconfiguration Manager; no code copied.
+    .PARAMETER SiteCode
+    Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
+    .PARAMETER SiteServer
+    Server that hosts the SMS Provider. Default: localhost. A remote name needs WinRM (CIM) access to it.
+    .PARAMETER CimSession
+    An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
+    .EXAMPLE
+    (Test-SctSiteServerAdministrator -SiteCode CON).Data.Members
+    .OUTPUTS
+    One SccmToolkit.Result row. See New-SctResult for the properties.
+    .NOTES
+    Members of nested groups are not expanded: a domain group counts as one member.
+    Data holds account names. Keep results out of public places.
+    NOT VERIFIED: how long Win32_GroupUser takes on a server in a very large domain.
+    .LINK
+    https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.SRV.002'; $name = 'Local administrators of the site server'; $area = 'Site server'
+    $source = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-groupuser'
+    try {
+        $group = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession `
+                -Query "SELECT Domain, Name FROM Win32_Group WHERE SID = 'S-1-5-32-544' AND LocalAccount = TRUE") | Select-Object -First 1
+        if (-not $group) {
+            return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+                -Summary 'The built-in Administrators group was not returned for the site server.'
+        }
+        # Win32_GroupUser links a group to its members. The group is named by its own key, quoted inside the query.
+        $query = 'SELECT PartComponent FROM Win32_GroupUser WHERE GroupComponent="Win32_Group.Domain=''{0}'',Name=''{1}''"' -f $group.Domain, $group.Name
+        $links = @(Get-SctCimData -Namespace 'root\cimv2' -SiteServer $SiteServer -CimSession $CimSession -Query $query)
+    }
+    catch {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Skipped -SiteCode $SiteCode -Source $source `
+            -Summary ("Skipped: Windows on the site server could not be read. {0}" -f $_.Exception.Message)
+    }
+    # A member comes back as an object reference; its Domain and Name are properties of that reference.
+    $members = @(foreach ($link in $links) {
+            $part = $link.PartComponent
+            if ($null -eq $part) { continue }
+            $domain = [string](Get-SctRowValue -Row $part -Name 'Domain'); $account = [string](Get-SctRowValue -Row $part -Name 'Name')
+            if ($account) { ('{0}\{1}' -f $domain, $account).TrimStart('\') } else { [string]$part }
+        }) | Sort-Object -Unique
+    $members = @($members)
+    $data = [pscustomobject]@{ Count = $members.Count; Members = $members }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($members.Count) members in the local Administrators group of the site server. Each one can take over the site; review the list."
+}
+
 function Invoke-SctAssessment {
     <#
     .SYNOPSIS
@@ -1623,6 +2171,10 @@ function Invoke-SctAssessment {
     The main command. Finds the site code if you do not give one, then runs each row of the check table in
     order. A check that throws (no access, class missing, server unreachable) does not stop the run: it becomes
     a row with Status Error and the message in Summary.
+
+    A few checks need more than the SMS Provider (see Get-SctCheck, column Requires). Their access is tested
+    once at the start. If it is missing, a warning names the checks that will be skipped and why, the run
+    carries on, and each of those checks returns a row with Status Skipped and the reason.
 
     Read-only: the module only sends SELECT queries to the SMS Provider. It needs a Configuration Manager role
     that can read the site (Read-only Analyst is the intent; the lowest role that works is not yet confirmed).
@@ -1649,7 +2201,24 @@ function Invoke-SctAssessment {
     )
     if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
     $common = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
+    # Test once what the account can read beyond the SMS Provider, and say up front what will be skipped.
+    $access = $null
+    $needing = @($script:SctCheckTable | Where-Object { $script:SctRequiresTable.ContainsKey($_.Id) })
+    if ($needing.Count -gt 0) {
+        $access = Test-SctAccess -SiteServer $SiteServer -CimSession $CimSession
+        if (-not $access.ServerWmi) {
+            $skipIds = @($needing | Where-Object { $script:SctRequiresTable[$_.Id].Access -eq 'ServerWmi' } | ForEach-Object { $_.Id })
+            Write-Warning ("{0} check(s) will be skipped because Windows on '{1}' cannot be read with this account ({2}): {3}. The other checks continue. Run on the server itself, or with local administrator rights there, to include them." -f $skipIds.Count, $SiteServer, $access.ServerWmiReason, ($skipIds -join ', '))
+        }
+    }
     foreach ($check in $script:SctCheckTable) {
+        $need = $null
+        if ($script:SctRequiresTable.ContainsKey($check.Id)) { $need = $script:SctRequiresTable[$check.Id] }
+        if ($access -and $need -and -not $access.($need.Access)) {
+            New-SctResult -Id $check.Id -Name $need.Name -Area $need.Area -Status Skipped -SiteCode $SiteCode `
+                -Summary ("Skipped: this check needs to read Windows on the site server and the account cannot. {0}" -f $access.ServerWmiReason)
+            continue
+        }
         # One failing check must not stop the others: its error becomes an Error row.
         try {
             & $check.Command @common
@@ -1661,13 +2230,36 @@ function Invoke-SctAssessment {
     }
 }
 
+function Get-SctRowValue {
+    <#
+    .SYNOPSIS
+    Reads one property of a result row, or returns nothing when the row does not have it.
+    .DESCRIPTION
+    Rows saved by an older version of the module (before 0.8.0) have no Verified or VerifiedOn property, and
+    strict mode makes reading a missing property an error. The output commands read those two properties
+    through this function so that old saved runs can still be reported on and compared.
+    Internal: not exported.
+    .PARAMETER Row
+    A result row, new or loaded from a file.
+    .PARAMETER Name
+    The property to read.
+    #>
+    [CmdletBinding()]
+    param($Row, [Parameter(Mandatory = $true)][string] $Name)
+    if ($null -eq $Row) { return }
+    $property = $Row.PSObject.Properties[$Name]
+    if ($property) { $property.Value }
+}
+
 function Get-SctCheck {
     <#
     .SYNOPSIS
     Lists every check with its priority and whether Microsoft documents its data source.
     .DESCRIPTION
-    Returns the check table: Id, Command (the function that runs it), Priority (High, Medium, Low) and
-    DataSource (Documented or Undocumented). Use it to see what a run will cover without touching a site.
+    Returns the check table: Id, Command (the function that runs it), Priority (High, Medium, Low),
+    DataSource (Documented or Undocumented), Verified (has it been confirmed on a live site), VerifiedOn
+    (the Configuration Manager version it was confirmed on) and Requires (Provider for most checks; ServerWmi
+    for checks that also read Windows on the site server and are skipped when that is refused). Use it to see what a run will cover without touching a site.
     Priority: High = Microsoft documents it as blocking a cutover, or it is a known attack path. Medium = needs a
     replacement or cleanup decision. Low = context.
     .EXAMPLE
@@ -1675,7 +2267,19 @@ function Get-SctCheck {
     #>
     [CmdletBinding()]
     param()
-    $script:SctCheckTable
+    foreach ($check in $script:SctCheckTable) {
+        $verifiedOn = $null
+        if ($script:SctVerifiedTable.ContainsKey($check.Id)) { $verifiedOn = [string]$script:SctVerifiedTable[$check.Id] }
+        [pscustomobject]@{
+            Id         = $check.Id
+            Command    = $check.Command
+            Priority   = $check.Priority
+            DataSource = $check.DataSource
+            Verified   = [bool]$verifiedOn
+            VerifiedOn = $verifiedOn
+            Requires   = $(if ($script:SctRequiresTable.ContainsKey($check.Id)) { $script:SctRequiresTable[$check.Id].Access } else { 'Provider' })
+        }
+    }
 }
 
 function Export-SctResult {
@@ -1716,6 +2320,8 @@ function Export-SctResult {
                     SiteCode   = $item.SiteCode
                     Source     = $item.Source
                     DataSource = $item.DataSource
+                    Verified   = [bool](Get-SctRowValue -Row $item -Name 'Verified')
+                    VerifiedOn = (Get-SctRowValue -Row $item -Name 'VerifiedOn')
                     Data       = $item.Data
                     CheckedAt  = ([datetime]$item.CheckedAt).ToString('o')
                 }
@@ -1828,7 +2434,7 @@ function Export-SctHtmlReport {
     process { foreach ($item in @($Result)) { $all.Add($item) } }
     end {
         # Sort order of the page: what needs attention first, then by priority, then by Id.
-        $statusRank = @{ Fail = 0; Warning = 1; Error = 2; Info = 3; Pass = 4 }
+        $statusRank = @{ Fail = 0; Warning = 1; Error = 2; Skipped = 3; Info = 4; Pass = 5 }
         $priorityRank = @{ High = 0; Medium = 1; Low = 2 }
         $sorted = @($all | Sort-Object -Property `
                 @{ Expression = { if ($statusRank.ContainsKey([string]$_.Status)) { $statusRank[[string]$_.Status] } else { 9 } } },
@@ -1841,23 +2447,36 @@ function Export-SctHtmlReport {
         [void]$builder.AppendLine('<!DOCTYPE html>')
         [void]$builder.AppendLine('<html lang="en"><head><meta charset="utf-8">')
         [void]$builder.AppendLine("<title>$(& $encode $Title)</title>")
-        [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem 1rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Error{color:#5c2e91;font-weight:600}.Pass{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}</style>')
+        [void]$builder.AppendLine('<style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d0d0;padding:.4rem .6rem;text-align:left;vertical-align:top;font-size:.9rem}th{background:#f3f3f3}.tiles span{display:inline-block;margin:0 1rem 1rem 0;padding:.4rem .8rem;border:1px solid #d0d0d0;border-radius:4px}.Fail{color:#a4262c;font-weight:600}.Warning{color:#8a5300;font-weight:600}.Error{color:#5c2e91;font-weight:600}.Skipped{color:#005a9e;font-weight:600}.Pass{color:#0b6a0b}.Info{color:#404040}.note{color:#555;font-size:.85rem}</style>')
         [void]$builder.AppendLine('</head><body>')
         [void]$builder.AppendLine("<h1>$(& $encode $Title)</h1>")
         [void]$builder.AppendLine('<p class="tiles">')
-        foreach ($status in @('Fail', 'Warning', 'Error', 'Info', 'Pass')) {
+        foreach ($status in @('Fail', 'Warning', 'Error', 'Skipped', 'Info', 'Pass')) {
             $count = @($all | Where-Object { [string]$_.Status -eq $status }).Count
             [void]$builder.AppendLine("<span class=`"$status`">${status}: $count</span>")
         }
         [void]$builder.AppendLine('</p>')
-        [void]$builder.AppendLine('<table><thead><tr><th>Status</th><th>Priority</th><th>Check</th><th>Finding</th><th>Area</th><th>Id</th></tr></thead><tbody>')
+        $skipped = @($all | Where-Object { [string]$_.Status -eq 'Skipped' }).Count
+        if ($skipped -gt 0) {
+            [void]$builder.AppendLine("<p class=`"note`"><strong>$skipped check(s) were skipped because the account lacked the access they need.</strong> Their rows say why. The site was not judged on those points.</p>")
+        }
+        # Say plainly how much of the page rests on checks nobody has confirmed on a real site yet.
+        $unverified = @($all | Where-Object { -not (Get-SctRowValue -Row $_ -Name 'Verified') }).Count
+        if ($unverified -gt 0) {
+            [void]$builder.AppendLine("<p class=`"note`"><strong>$unverified of $($all.Count) checks have not yet been verified against a live site.</strong> Treat their findings as pointers to look, and compare them with the console.</p>")
+        }
+        [void]$builder.AppendLine('<table><thead><tr><th>Status</th><th>Priority</th><th>Check</th><th>Finding</th><th>Area</th><th>Id</th><th>Verified</th></tr></thead><tbody>')
         foreach ($item in $sorted) {
             $status = [string]$item.Status
             $nameCell = & $encode $item.Name
             if ($item.Source) { $nameCell = "<a href=`"$(& $encode $item.Source)`">$nameCell</a>" }
             $finding = & $encode $item.Summary
             if ([string]$item.DataSource -eq 'Undocumented') { $finding = $finding + ' <span class="note">(unconfirmed data source)</span>' }
-            [void]$builder.AppendLine("<tr><td class=`"$(& $encode $status)`">$(& $encode $status)</td><td>$(& $encode $item.Priority)</td><td>$nameCell</td><td>$finding</td><td>$(& $encode $item.Area)</td><td>$(& $encode $item.Id)</td></tr>")
+            $verifiedCell = 'No'
+            $verifiedOn = Get-SctRowValue -Row $item -Name 'VerifiedOn'
+            if (Get-SctRowValue -Row $item -Name 'Verified') { $verifiedCell = 'Yes' }
+            if ($verifiedOn) { $verifiedCell = "Yes ($(& $encode $verifiedOn))" }
+            [void]$builder.AppendLine("<tr><td class=`"$(& $encode $status)`">$(& $encode $status)</td><td>$(& $encode $item.Priority)</td><td>$nameCell</td><td>$finding</td><td>$(& $encode $item.Area)</td><td>$(& $encode $item.Id)</td><td>$verifiedCell</td></tr>")
         }
         [void]$builder.AppendLine('</tbody></table>')
         [void]$builder.AppendLine("<p class=`"note`">$($all.Count) checks. Generated $(& $encode ((Get-Date).ToString('yyyy-MM-dd HH:mm'))) by SccmToolkit $(& $encode $MyInvocation.MyCommand.Module.Version). Read-only assessment; nothing was changed on the site.</p>")
@@ -1870,7 +2489,7 @@ function Export-SctHtmlReport {
 
 # Public commands. Keep this list and FunctionsToExport in SccmToolkit.psd1 the same.
 # Internal helpers (Get-SctCimData, New-SctResult, Get-SctPolicyXml, Get-SctCoManagementState,
-# Get-SctWorstStatus) are left out on purpose.
+# Get-SctWorstStatus, Get-SctRowValue) are left out on purpose.
 Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
     ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,
@@ -1878,4 +2497,6 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctTaskSequence, Test-SctCoMgmtWorkload, Test-SctCoManagedDevice, Test-SctDeviceJoinState,
     Test-SctCloudManagementGateway, Test-SctPxePassword, Test-SctBootImageCommandSupport, Test-SctAdministrator,
     Test-SctForest, Test-SctComponentStatus, Test-SctSiteSystemStatus, Test-SctUpdateSync, Test-SctBoundaryWithoutGroup,
+    Test-SctAccess, Test-SctSiteServerDisk, Test-SctSiteServerAdministrator,
+    Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
     Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport
