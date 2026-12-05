@@ -4,6 +4,8 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 ## 2026-12-04
 
+**Pack verdict rule: could not run = Investigate; ran and nothing configured = Failed.** (Maintainer; replaces two earlier answers of the same evening, "a missing replacement ends as Investigate" and "skip the test without the permission".) A test that cannot run because a permission is missing or something went wrong ends as Investigate with the reason: it says nothing about the tenant. A test that ran and found nothing configured fails. Built as one helper, `Add-CmMigrationCouldNotRun`, called from every test's catch. *Assigned* means any include assignment (All users, All devices or a group); an exclusion alone does not count. Tests that run an existing Maester test show Maester's verdict when it ran. Still open: how tests that found devices with a problem should end (Investigate today), and how count rows report (deferred until a report from a real tenant has been seen). Whether the same rule should replace `Skipped` and `Error` in the on-premises module has not been asked.
+
 **The Microsoft 365 half is one Maester pack in this repository, code `CMMIG`, with themes as number ranges.** (Maintainer.) One install and one run, like the maintainer's other pack; the range tells the theme (1xxx enrollment, 2xxx co-management, 3xxx join state, 4xxx replacement coverage). Folder `maester-pack/configmgr-migration`.
 
 **Pack limits: 21 days without an Intune sync, 90 days without an Entra sign-in.** (Maintainer.) Set in one helper, `Get-CmMigrationLimit`.
