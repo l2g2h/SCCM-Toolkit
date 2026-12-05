@@ -370,3 +370,77 @@ Describe 'Test-SctCloudManagementGateway' {
         (Test-SctCloudManagementGateway -SiteCode CON).Summary | Should -Match 'no cloud management gateway'
     }
 }
+
+Describe 'Test-SctPxePassword' {
+    It 'passes when no distribution point has PXE enabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ RoleName = 'SMS Distribution Point'; Props = @([pscustomobject]@{ PropertyName = 'IsPXE'; Value = 0; Value1 = '' }) }
+        }
+        (Test-SctPxePassword -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'warns when a PXE distribution point has no password' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ RoleName = 'SMS Distribution Point'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'IsPXE'; Value = 1; Value1 = '' }
+                    [pscustomobject]@{ PropertyName = 'PXEPassword'; Value = 0; Value1 = '' }
+                    [pscustomobject]@{ PropertyName = 'SupportUnknownMachines'; Value = 1; Value1 = '' }) }
+            [pscustomobject]@{ RoleName = 'SMS Distribution Point'; Props = @(
+                    [pscustomobject]@{ PropertyName = 'IsPXE'; Value = 1; Value1 = '' }
+                    [pscustomobject]@{ PropertyName = 'PXEPassword'; Value = 0; Value1 = 'made-up-encrypted-value' }) }
+        }
+        $r = Test-SctPxePassword -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.PxeEnabled | Should -Be 2
+        $r.Data.WithoutPassword | Should -Be 1
+        $r.Data.UnknownComputerSupport | Should -Be 1
+    }
+}
+
+Describe 'Test-SctBootImageCommandSupport' {
+    It 'warns when a boot image has command support enabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PackageID = 'CON00005'; EnableLabShell = $true }
+            [pscustomobject]@{ PackageID = 'CON00006'; EnableLabShell = $false }
+        }
+        $r = Test-SctBootImageCommandSupport -SiteCode CON
+        $r.Status | Should -Be 'Warning'
+        $r.Data.CommandSupportEnabled | Should -Be 1
+    }
+    It 'passes when none has it' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ PackageID = 'CON00005'; EnableLabShell = $false } }
+        (Test-SctBootImageCommandSupport -SiteCode CON).Status | Should -Be 'Pass'
+    }
+}
+
+Describe 'Test-SctAdministrator' {
+    It 'counts Full Administrators when roles are returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ LogonName = 'CONTOSO\admin1'; IsGroup = $false; RoleNames = @('Full Administrator') }
+            [pscustomobject]@{ LogonName = 'CONTOSO\CM Admins'; IsGroup = $true; RoleNames = @('Full Administrator') }
+            [pscustomobject]@{ LogonName = 'CONTOSO\reader'; IsGroup = $false; RoleNames = @('Read-only Analyst') }
+        }
+        $r = Test-SctAdministrator -SiteCode CON -MaxFullAdministrators 1
+        $r.Status | Should -Be 'Warning'
+        $r.Data.FullAdministrators | Should -Be 2
+        $r.Data.Groups | Should -Be 1
+    }
+    It 'says so when roles are not returned' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ LogonName = 'CONTOSO\admin1'; IsGroup = $false; RoleNames = $null } }
+        $r = Test-SctAdministrator -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.RolesReturned | Should -BeFalse
+    }
+}
+
+Describe 'Test-SctForest' {
+    It 'counts distinct forests' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ForestFQDN = 'contoso.com' }
+            [pscustomobject]@{ ForestFQDN = 'fabrikam.com' }
+            [pscustomobject]@{ ForestFQDN = 'contoso.com' }
+        }
+        $r = Test-SctForest -SiteCode CON
+        $r.Data.Count | Should -Be 2
+        $r.Summary | Should -Match 'several forests'
+    }
+}
