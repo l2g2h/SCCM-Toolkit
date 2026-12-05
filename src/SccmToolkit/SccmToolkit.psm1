@@ -40,6 +40,10 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.SUP.001'; Command = 'Test-SctSoftwareUpdatePoint'; Priority = 'High'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.001'; Command = 'Test-SctApplication'; Priority = 'High'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.REPL.003'; Command = 'Test-SctTaskSequence'; Priority = 'High'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.OPS.001'; Command = 'Test-SctComponentStatus'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.OPS.002'; Command = 'Test-SctSiteSystemStatus'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.OPS.003'; Command = 'Test-SctUpdateSync'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.OPS.004'; Command = 'Test-SctBoundaryWithoutGroup'; Priority = 'Low'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SEC.001'; Command = 'Test-SctPxePassword'; Priority = 'Medium'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.SEC.002'; Command = 'Test-SctBootImageCommandSupport'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SEC.003'; Command = 'Test-SctAdministrator'; Priority = 'Medium'; DataSource = 'Documented' }
@@ -860,6 +864,119 @@ function Test-SctForest {
         -Summary "The hierarchy knows $($names.Count) forest."
 }
 
+function Get-SctWorstStatus {
+    # Shared by the two summarizer checks: 2 = critical, 1 = warning, 0 = OK.
+    [CmdletBinding()]
+    param($Rows, [string] $NameProperty, [string] $What)
+    $rows = @($Rows)
+    $critical = @($rows | Where-Object { [int]$_.Status -eq 2 })
+    $warning = @($rows | Where-Object { [int]$_.Status -eq 1 })
+    $data = [pscustomobject]@{
+        Total    = $rows.Count
+        Critical = $critical.Count
+        Warning  = $warning.Count
+        Names    = @($critical | ForEach-Object { [string]$_.$NameProperty } | Sort-Object -Unique)
+    }
+    if ($rows.Count -eq 0) { $status = 'Error'; $summary = "No $What status was returned." }
+    elseif ($critical.Count -gt 0) { $status = 'Fail'; $summary = "$($critical.Count) of $($rows.Count) $What are in a critical state, $($warning.Count) in warning." }
+    elseif ($warning.Count -gt 0) { $status = 'Warning'; $summary = "$($warning.Count) of $($rows.Count) $What are in a warning state." }
+    else { $status = 'Pass'; $summary = "All $($rows.Count) $What report OK." }
+    [pscustomobject]@{ Status = $status; Summary = $summary; Data = $data }
+}
+
+function Test-SctComponentStatus {
+    <#
+    .SYNOPSIS
+    Reports site components that are in a warning or critical state since midnight.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession,
+        # Tally interval "since 12:00 AM". Microsoft requires an interval in every query of this class.
+        [string] $TallyInterval = '0001128000100008'
+    )
+    $id = 'SCT.OPS.001'; $name = 'Site components are healthy'; $area = 'Site operations'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/manage/sms_componentsummarizer-server-wmi-class'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT ComponentName, MachineName, Status FROM SMS_ComponentSummarizer WHERE SiteCode='{0}' AND TallyInterval='{1}'" -f $SiteCode, $TallyInterval))
+    $worst = Get-SctWorstStatus -Rows $rows -NameProperty 'ComponentName' -What 'site components'
+    New-SctResult -Id $id -Name $name -Area $area -Status $worst.Status -SiteCode $SiteCode -Source $source -Data $worst.Data -Summary $worst.Summary
+}
+
+function Test-SctSiteSystemStatus {
+    <#
+    .SYNOPSIS
+    Reports site system roles that are in a warning or critical state.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.OPS.002'; $name = 'Site system roles are healthy'; $area = 'Site operations'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT Role, SiteSystem, Status FROM SMS_SiteSystemSummarizer WHERE SiteCode='{0}'" -f $SiteCode))
+    $worst = Get-SctWorstStatus -Rows $rows -NameProperty 'Role' -What 'site system roles'
+    New-SctResult -Id $id -Name $name -Area $area -Status $worst.Status -SiteCode $SiteCode -Source $source -Data $worst.Data -Summary $worst.Summary
+}
+
+function Test-SctUpdateSync {
+    <#
+    .SYNOPSIS
+    Reports whether the last software update synchronization succeeded.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.OPS.003'; $name = 'Software update synchronization succeeds'; $area = 'Software updates'
+    $source = 'https://learn.microsoft.com/intune/configmgr/develop/reference/sum/sms_supsyncstatus-server-wmi-class'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT WSUSServerName, LastSyncState, LastSyncErrorCode, LastSuccessfulSyncTime FROM SMS_SUPSyncStatus WHERE SiteCode='{0}'" -f $SiteCode))
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source `
+            -Data ([pscustomobject]@{ Servers = 0; Failed = 0; OutOfSync = 0 }) -Summary 'No software update synchronization status exists for this site.'
+    }
+    $failed = @($rows | Where-Object { [int]$_.LastSyncState -eq 6703 }).Count
+    $outOfSync = @($rows | Where-Object { [int]$_.LastSyncState -eq 6707 }).Count
+    $data = [pscustomobject]@{ Servers = $rows.Count; Failed = $failed; OutOfSync = $outOfSync }
+    if ($failed -gt 0) { $status = 'Fail'; $summary = "Synchronization failed on $failed of $($rows.Count) update servers." }
+    elseif ($outOfSync -gt 0) { $status = 'Warning'; $summary = "$outOfSync of $($rows.Count) update servers are out of sync with their upstream server." }
+    else { $status = 'Pass'; $summary = "No synchronization failure on the $($rows.Count) update server(s)." }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctBoundaryWithoutGroup {
+    <#
+    .SYNOPSIS
+    Reports boundaries that are not a member of any boundary group.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.OPS.004'; $name = 'Boundaries belong to a boundary group'; $area = 'Site operations'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query 'SELECT BoundaryID, GroupCount FROM SMS_Boundary')
+    $orphans = @($rows | Where-Object { [int]$_.GroupCount -eq 0 }).Count
+    $data = [pscustomobject]@{ Boundaries = $rows.Count; WithoutGroup = $orphans }
+    if ($orphans -gt 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary "$orphans of $($rows.Count) boundaries are in no boundary group, so clients there find no site systems."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "All $($rows.Count) boundaries belong to a boundary group."
+}
+
 function Invoke-SctAssessment {
     <#
     .SYNOPSIS
@@ -902,4 +1019,4 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctInactiveClient, Test-SctClientOperatingSystem, Test-SctSoftwareUpdatePoint, Test-SctApplication,
     Test-SctTaskSequence, Test-SctCoMgmtWorkload, Test-SctCoManagedDevice, Test-SctDeviceJoinState,
     Test-SctCloudManagementGateway, Test-SctPxePassword, Test-SctBootImageCommandSupport, Test-SctAdministrator,
-    Test-SctForest
+    Test-SctForest, Test-SctComponentStatus, Test-SctSiteSystemStatus, Test-SctUpdateSync, Test-SctBoundaryWithoutGroup
