@@ -4,6 +4,10 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 ## 2026-12-04
 
+**Each check carries a "verified on a live site" marker, separate from "documented by Microsoft".** (Maintainer.) One word was covering two different questions. `Verified` and `VerifiedOn` come from `$script:SctVerifiedTable`, which is empty until the first live run; reports say how many checks are unverified.
+
+**One command runs everything and writes into `.\Output\<time stamp>\`.** (Maintainer.) `Invoke-SccmAssessment.ps1` follows the same pattern as the maintainer's other assessment projects: numbered steps shown as they happen, requirements checked first, results in an Output folder where the script is run, and that folder kept out of Git.
+
 **Extensive documentation and commented code are part of every change.** (Maintainer.) The knowledge behind the project must live in the repository, not in the conversations that produced it. Every check carries full help; every design choice lands on this page.
 
 **Checks that need more than read-only access run in the same run and are skipped when access is denied.** (Maintainer.) Some hardening checks need local administrator rights on a site server or access to SQL Server. They will be part of the normal run and report "not assessed" when the account lacks the access, instead of being a separate script. Not built yet; the status word for "not assessed" is still to be chosen.

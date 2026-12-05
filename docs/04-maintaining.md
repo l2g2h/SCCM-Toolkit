@@ -6,6 +6,7 @@
 |---|---|
 | `src/SccmToolkit/SccmToolkit.psm1` | The whole module: tables, checks, runner, output. Commented from top to bottom; start with the header |
 | `src/SccmToolkit/SccmToolkit.psd1` | The module manifest: version, the list of exported commands |
+| `Invoke-SccmAssessment.ps1` | The one-command run script: requirements, run, results into `.\Output\<time stamp>\`. Uses only the module's public commands |
 | `tests/SccmToolkit.Tests.ps1` | Unit tests (Pester 5). Never contact a site; every read is replaced with made-up Contoso data |
 | `checks/Site.Assessment.Tests.ps1` | Optional: runs the assessment against a live site and shows it as Pester tests |
 | `.github/workflows/test.yml` | Runs the unit tests on Windows PowerShell 5.1 and PowerShell 7 for every push and pull request |
@@ -153,7 +154,7 @@ A site newer than the table is reported as `Info` ("update the table"), never as
 The first run against a real site will correct several checks. For each check marked `Undocumented` or NOT VERIFIED:
 
 1. Compare the result with the console (the table in [02-using.md](02-using.md#checking-the-answers-against-the-console)).
-2. If it matches, remove the NOT VERIFIED note from its help and its line in [07-status-and-roadmap.md](07-status-and-roadmap.md). `DataSource` stays `Undocumented` if Microsoft still does not document the class: that word is about documentation, not about verification.
+2. If it matches, add the check to `$script:SctVerifiedTable` near the top of the module with the site's version (`'SCT.SITE.001' = '2509'`), remove the NOT VERIFIED note from its help and its line in [07-status-and-roadmap.md](07-status-and-roadmap.md), and adjust the "Verified marker" unit test that expects zero verified checks. `DataSource` stays `Undocumented` if Microsoft still does not document the class: that word is about documentation, not about verification.
 3. If it does not match, list the real names read-only (for example `Get-CimInstance -Namespace root\sms\site_CON -Query "SELECT * FROM SMS_SCI_Component WHERE ComponentName LIKE '%DISCOVERY%'" | Select-Object -ExpandProperty Props`), correct the check, and add a unit test with the real shape (names replaced by Contoso).
 
 Paste lab output into a private place, never into GitHub.

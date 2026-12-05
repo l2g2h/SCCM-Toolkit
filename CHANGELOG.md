@@ -2,6 +2,11 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## 0.8.0 (2026-12-04)
+
+- `Invoke-SccmAssessment.ps1`: one command that checks requirements, runs every check with progress on screen, and writes `results.json`, `results.csv`, `assessment.html` and `summary.md` into `.\Output\<time stamp>\`. `Output/` is in `.gitignore`.
+- `Verified` and `VerifiedOn` on every result row and in `Get-SctCheck`: whether a check has been confirmed on a live site, separate from whether Microsoft documents its data. All checks are unverified today. The HTML report says how many and has a Verified column; saved JSON carries both.
+
 ## 0.7.1 (2026-12-04)
 
 Documentation and comments only; no change in behaviour.
