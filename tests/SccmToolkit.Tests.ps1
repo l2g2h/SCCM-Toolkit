@@ -641,6 +641,18 @@ Describe 'Test-SctIncrementalCollection' {
         $r.Status | Should -Be 'Pass'
         $r.Data.Incremental | Should -Be 2
     }
+    It 'fails above the fail limit' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CollectionID = 'CON00003'; RefreshType = 4 }
+            [pscustomobject]@{ CollectionID = 'CON00004'; RefreshType = 6 }
+        }
+        (Test-SctIncrementalCollection -SiteCode CON -MaxIncremental 0 -FailIncremental 1).Status | Should -Be 'Fail'
+    }
+    It 'uses 125 and 200 as its default limits' {
+        $command = Get-Command Test-SctIncrementalCollection
+        $command.ScriptBlock.Ast.Body.ParamBlock.Parameters.Where({ $_.Name.VariablePath.UserPath -eq 'MaxIncremental' }).DefaultValue.Value | Should -Be 125
+        $command.ScriptBlock.Ast.Body.ParamBlock.Parameters.Where({ $_.Name.VariablePath.UserPath -eq 'FailIncremental' }).DefaultValue.Value | Should -Be 200
+    }
     It 'warns above the limit' {
         Mock -ModuleName SccmToolkit Get-SctCimData {
             [pscustomobject]@{ CollectionID = 'CON00003'; RefreshType = 4 }
@@ -807,6 +819,11 @@ Describe 'Test-SctSiteServerDisk' {
         $r.Status | Should -Be 'Fail'
         @($r.Data).Count | Should -Be 2
         ($r.Data | Where-Object { $_.Drive -eq 'E:' }).FreePercent | Should -Be 4
+    }
+    It 'uses 20 and 10 percent as its default limits' {
+        # C: has 40% free and E: 4%. With only E: at 15% the default must warn (below 20) and not fail (not below 10).
+        Mock -ModuleName SccmToolkit Get-SctCimData { [pscustomobject]@{ DeviceID = 'E:'; Size = 200GB; FreeSpace = 30GB } }
+        (Test-SctSiteServerDisk -SiteCode CON).Status | Should -Be 'Warning'
     }
     It 'warns between the two limits' {
         (Test-SctSiteServerDisk -SiteCode CON -FailPercent 2).Status | Should -Be 'Warning'

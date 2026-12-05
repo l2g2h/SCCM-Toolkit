@@ -2,6 +2,14 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Nothing below has been verified against a live site yet.
 
+## 0.10.1 (2026-12-04)
+
+Default limits changed, as decided by the maintainer:
+
+- SCT.SRV.001 site server disks: warning below 20% free (was 15), fail below 10% (was 5).
+- SCT.COLL.001 incremental collections: warning above 125 (was 200), and a new fail limit above 200 (`-FailIncremental`).
+- Full Administrators stays at 5.
+
 ## Pack 0.1.0 (2026-12-04)
 
 The Microsoft 365 half begins: a Maester pack in `maester-pack/configmgr-migration` (code `CMMIG`) and its run script `Invoke-CmMigrationPack.ps1`. Module version unchanged.
