@@ -2,7 +2,7 @@
 
 Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
 
-Status: first trial. Twelve checks. Unit tested with made-up data; not yet run against a live site.
+Status: first trial. Sixteen checks. Unit tested with made-up data; not yet run against a live site.
 
 ## What it does
 
@@ -22,6 +22,10 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 | SCT.CLIENT.003 | Client push installation accounts | Site control data (undocumented) |
 | SCT.ACCT.001 | Network access accounts | Site control data (undocumented) |
 | SCT.DISC.001 | Discovery methods that are enabled | Site control data (undocumented); Heartbeat Discovery not covered |
+| SCT.COMGMT.002 | Co-management workloads on Intune | Production co-management policy (undocumented layout) |
+| SCT.COMGMT.005 | Clients enrolled in Intune | Co-management state per client (undocumented) |
+| SCT.JOIN.001 | Device join state | Co-management state per client (undocumented) |
+| SCT.CLOUD.001 | Cloud management gateway in use | Site system roles |
 
 ## Requirements
 
@@ -52,7 +56,8 @@ Invoke-Pester -Container $container -Output Detailed
 
 ## Known gaps
 
-- Workload slider positions are not read yet. `ConvertFrom-SctCoMgmtWorkloadFlag` decodes a workload number once one is read.
+- The four co-management and cloud checks return little until a tenant is connected to the site, and the layout of the co-management policy they read is unconfirmed.
+- Heartbeat Discovery, update-point-based client installation and BitLocker management are not checked yet.
 - The client push property names (`SETTINGS`, `ENABLEKERBEROSCHECK`) are not documented by Microsoft; they need confirming against a live site.
 - The inactive-client limit (10%) is this toolkit's convention, not a Microsoft limit.
 - The support date table is a copy of Microsoft's list and needs a new row for each new version.

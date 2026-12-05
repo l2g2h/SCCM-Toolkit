@@ -27,6 +27,10 @@ $script:SctCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.SITE.001'; Command = 'Test-SctSiteVersion'; Priority = 'Medium'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.SITE.002'; Command = 'Test-SctSiteBackupTask'; Priority = 'High'; DataSource = 'Documented' }
     [pscustomobject]@{ Id = 'SCT.COMGMT.001'; Command = 'Test-SctCoManagement'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.COMGMT.002'; Command = 'Test-SctCoMgmtWorkload'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.COMGMT.005'; Command = 'Test-SctCoManagedDevice'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.JOIN.001'; Command = 'Test-SctDeviceJoinState'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.CLOUD.001'; Command = 'Test-SctCloudManagementGateway'; Priority = 'High'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.CLIENT.001'; Command = 'Test-SctClientPush'; Priority = 'High'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.CLIENT.003'; Command = 'Test-SctClientPushAccount'; Priority = 'High'; DataSource = 'Undocumented' }
     [pscustomobject]@{ Id = 'SCT.ACCT.001'; Command = 'Test-SctNetworkAccessAccount'; Priority = 'High'; DataSource = 'Undocumented' }
@@ -548,6 +552,176 @@ function Test-SctDiscoveryMethod {
     New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
+function Get-SctPolicyXml {
+    <#
+    .SYNOPSIS
+    Returns the definition XML of one configuration policy, or nothing if it does not exist. Unit tests replace this.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $Name,
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $policy = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_ConfigurationPolicy WHERE LocalizedDisplayName='{0}'" -f $Name)) | Select-Object -First 1
+    if (-not $policy) { return }
+    # The definition is a lazy property: it is only filled when the single object is fetched again.
+    $full = $policy | Get-CimInstance -ErrorAction Stop
+    [string]$full.SDMPackageXML
+}
+
+function Test-SctCoMgmtWorkload {
+    <#
+    .SYNOPSIS
+    Reads which co-management workloads are switched to Intune for production.
+    .NOTES
+    The policy layout is not documented by Microsoft. The check returns every rule it found so the layout can be
+    confirmed against a live site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.COMGMT.002'; $name = 'Co-management workloads on Intune'; $area = 'Co-management'
+    $source = 'https://learn.microsoft.com/intune/configmgr/comanage/how-to-switch-workloads'
+    $xml = Get-SctPolicyXml -Name 'CoMgmtSettingsProd' -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession
+    if (-not $xml) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source `
+            -Summary 'No production co-management policy exists, so no workloads are switched.'
+    }
+    $document = New-Object System.Xml.XmlDocument
+    $document.LoadXml($xml)
+    $rules = @()
+    foreach ($rule in $document.SelectNodes("//*[local-name()='Rule']")) {
+        $nameNode = $rule.SelectSingleNode(".//*[local-name()='DisplayName']")
+        $valueNode = $rule.SelectSingleNode(".//*[local-name()='ConstantValue']")
+        $resourceId = ''; $value = $null
+        if ($nameNode) { $resourceId = $nameNode.GetAttribute('ResourceId') }
+        if ($valueNode) { $value = $valueNode.GetAttribute('Value') }
+        $rules += [pscustomobject]@{ ResourceId = $resourceId; Value = $value }
+    }
+    $workloadRule = $rules | Where-Object { $_.ResourceId -match 'Workload' } | Select-Object -First 1
+    if (-not $workloadRule -and $rules.Count -ge 3) { $workloadRule = $rules[2] }
+    $number = 0
+    if (-not $workloadRule -or -not [int]::TryParse([string]$workloadRule.Value, [ref]$number)) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Data ([pscustomobject]@{ Rules = $rules }) -Summary 'The policy exists but its workload value could not be read. The policy layout differs from what this check expects.'
+    }
+    $onIntune = ConvertFrom-SctCoMgmtWorkloadFlag -Value $number
+    $data = [pscustomobject]@{ WorkloadValue = $number; OnIntune = $onIntune; Rules = $rules }
+    if ($onIntune.Count -eq 7) {
+        $status = 'Pass'; $summary = 'All seven workloads are switched to Intune for production.'
+    }
+    elseif ($onIntune.Count -eq 0) {
+        $status = 'Info'; $summary = 'No workload is switched to Intune for production.'
+    }
+    else {
+        $status = 'Info'; $summary = "$($onIntune.Count) of 7 workloads are on Intune for production: $($onIntune -join ', ')."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Get-SctCoManagementState {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+        -Query 'SELECT ResourceID, ComgmtPolicyPresent, MDMEnrolled, HybridAADJoined, AADJoined FROM SMS_Client_ComanagementState'
+}
+
+function Test-SctCoManagedDevice {
+    <#
+    .SYNOPSIS
+    Counts clients that report a co-management state and how many of them are enrolled in Intune.
+    .NOTES
+    Data source is not documented by Microsoft; confirm against a live site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.COMGMT.005'; $name = 'Clients enrolled in Intune'; $area = 'Co-management'
+    $source = 'https://learn.microsoft.com/intune/configmgr/comanage/how-to-monitor'
+    $rows = @(Get-SctCoManagementState -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession)
+    $enrolled = @($rows | Where-Object { $_.MDMEnrolled }).Count
+    $data = [pscustomobject]@{
+        Reporting     = $rows.Count
+        Enrolled      = $enrolled
+        NotEnrolled   = ($rows.Count - $enrolled)
+        PolicyPresent = @($rows | Where-Object { $_.ComgmtPolicyPresent }).Count
+    }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No client reports a co-management state.'
+    }
+    $summary = "$($rows.Count) clients report a co-management state: $enrolled enrolled in Intune, $($data.NotEnrolled) not."
+    if ($data.NotEnrolled -gt 0) { $summary = $summary + ' A client that is not enrolled is unmanaged once its Configuration Manager client is removed.' }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
+function Test-SctDeviceJoinState {
+    <#
+    .SYNOPSIS
+    Counts clients by join state: hybrid joined, Microsoft Entra joined, or neither.
+    .NOTES
+    Covers only clients that report a co-management state. Data source is not documented by Microsoft.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.JOIN.001'; $name = 'Device join state'; $area = 'Identity'
+    $source = 'https://learn.microsoft.com/intune/solutions/cloud-native-endpoints/entra-join-types'
+    $rows = @(Get-SctCoManagementState -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession)
+    $hybrid = @($rows | Where-Object { $_.HybridAADJoined }).Count
+    $entra = @($rows | Where-Object { $_.AADJoined -and -not $_.HybridAADJoined }).Count
+    $data = [pscustomobject]@{ Reporting = $rows.Count; HybridJoined = $hybrid; EntraJoined = $entra; Neither = ($rows.Count - $hybrid - $entra) }
+    if ($rows.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No client reports a join state.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($rows.Count) clients report a join state: $hybrid hybrid joined, $entra Microsoft Entra joined, $($data.Neither) neither."
+}
+
+function Test-SctCloudManagementGateway {
+    <#
+    .SYNOPSIS
+    Reports whether the site has cloud management gateway connection points.
+    .NOTES
+    Shows that a cloud management gateway is set up, not whether it is healthy.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.CLOUD.001'; $name = 'Cloud management gateway in use'; $area = 'Cloud attach'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/manage/cmg/modify-cloud-management-gateway#delete-the-service'
+    $rows = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query "SELECT ServerName, RoleName, SiteCode FROM SMS_SystemResourceList WHERE RoleName='SMS Cloud Proxy Connector'")
+    $servers = @($rows | ForEach-Object { [string]$_.ServerName } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ ConnectionPoints = $servers.Count; Servers = $servers }
+    if ($servers.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'The site has no cloud management gateway connection point.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($servers.Count) cloud management gateway connection point(s). Internet-only clients must be handled before the gateway is deleted, and it must be deleted from the console."
+}
+
 function Invoke-SctAssessment {
     <#
     .SYNOPSIS
@@ -588,4 +762,5 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
     Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,
     Test-SctInactiveClient, Test-SctClientOperatingSystem, Test-SctSoftwareUpdatePoint, Test-SctApplication,
-    Test-SctTaskSequence
+    Test-SctTaskSequence, Test-SctCoMgmtWorkload, Test-SctCoManagedDevice, Test-SctDeviceJoinState,
+    Test-SctCloudManagementGateway
