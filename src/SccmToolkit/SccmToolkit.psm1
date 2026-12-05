@@ -1708,7 +1708,7 @@ function Test-SctIncrementalCollection {
     .DESCRIPTION
     Check SCT.COLL.001.
     READS: SMS_Collection (RefreshType). Microsoft documents the values 1 = manual, 2 = periodic, 4 = constant (incremental) update; 6 is periodic and incremental together.
-    DECIDES: Warning when more than -MaxIncremental collections update incrementally. Pass otherwise. Info when no refresh type is returned (see the note).
+    DECIDES: Fail when more than -FailIncremental collections update incrementally. Warning when more than -MaxIncremental do. Pass otherwise. Info when no refresh type is returned (see the note).
     WHY: Microsoft's best-practice page says to keep incrementally updated collections to about 200, because more can delay collection evaluation. Slow evaluation makes pilot and migration collections lag behind reality.
     .PARAMETER SiteCode
     Three-character site code, for example CON. Invoke-SctAssessment finds it for you.
@@ -1717,7 +1717,9 @@ function Test-SctIncrementalCollection {
     .PARAMETER CimSession
     An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
     .PARAMETER MaxIncremental
-    Limit. Default 200, the number in Microsoft's best-practice guidance.
+    Above this many incremental collections the check warns. Default 125: this toolkit's default, an early warning before Microsoft's number is reached.
+    .PARAMETER FailIncremental
+    Above this many the check fails. Default 200, the number in Microsoft's best-practice guidance.
     .EXAMPLE
     Test-SctIncrementalCollection -SiteCode CON
     .OUTPUTS
@@ -1732,7 +1734,8 @@ function Test-SctIncrementalCollection {
         [Parameter(Mandatory = $true)][string] $SiteCode,
         [string] $SiteServer = 'localhost',
         $CimSession,
-        [int] $MaxIncremental = 200
+        [int] $MaxIncremental = 125,
+        [int] $FailIncremental = 200
     )
     $id = 'SCT.COLL.001'; $name = 'Incrementally updated collections are within the limit'; $area = 'Site operations'
     $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates'
@@ -1748,9 +1751,9 @@ function Test-SctIncrementalCollection {
             -Summary "$($rows.Count) collections. Their refresh type was not returned, so incremental collections could not be counted."
     }
     $data.Incremental = $incremental
-    if ($incremental -gt $MaxIncremental) { $status = 'Warning' } else { $status = 'Pass' }
+    if ($incremental -gt $FailIncremental) { $status = 'Fail' } elseif ($incremental -gt $MaxIncremental) { $status = 'Warning' } else { $status = 'Pass' }
     New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data `
-        -Summary "$incremental of $($rows.Count) collections update incrementally. Microsoft's guidance is to stay near $MaxIncremental or fewer."
+        -Summary "$incremental of $($rows.Count) collections update incrementally. Limits: warning above $MaxIncremental, fail above $FailIncremental (Microsoft's guidance is about $FailIncremental)."
 }
 
 function Test-SctCollectionVariable {
@@ -2047,9 +2050,9 @@ function Test-SctSiteServerDisk {
     .PARAMETER CimSession
     An existing CIM session to the SMS Provider server. Use it for other credentials: New-CimSession -ComputerName <server> -Credential <account>.
     .PARAMETER WarnPercent
-    Free space below this is a Warning. Default 15: this toolkit's convention, not a Microsoft limit.
+    Free space below this is a Warning. Default 20: this toolkit's default, not a Microsoft limit.
     .PARAMETER FailPercent
-    Free space below this is a Fail. Default 5: this toolkit's convention.
+    Free space below this is a Fail. Default 10: this toolkit's default.
     .EXAMPLE
     Test-SctSiteServerDisk -SiteCode CON
     .OUTPUTS
@@ -2064,8 +2067,8 @@ function Test-SctSiteServerDisk {
         [Parameter(Mandatory = $true)][string] $SiteCode,
         [string] $SiteServer = 'localhost',
         $CimSession,
-        [double] $WarnPercent = 15,
-        [double] $FailPercent = 5
+        [double] $WarnPercent = 20,
+        [double] $FailPercent = 10
     )
     $id = 'SCT.SRV.001'; $name = 'Site server disks have free space'; $area = 'Site server'
     $source = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-logicaldisk'
