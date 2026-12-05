@@ -66,8 +66,8 @@ In rough order. Each item is decided with the maintainer before it is built.
 
 **Microsoft 365 side (planned as a Maester pack, separate repository)**
 
-7. First see what Maester already tests for Intune and Microsoft Entra ID, so nothing is duplicated.
-8. Checks for the cloud half of a migration: enrollment, co-management as Intune sees it, compliance and configuration coverage, update rings, Autopilot readiness.
+7. Done 2026-12-04: what Maester already tests for Intune was read, and the gap written up with 23 proposed rows in [08-microsoft-365-pack-plan.md](08-microsoft-365-pack-plan.md).
+8. Build the pack, group by group, once its home, name and first group are decided.
 
 **Scripts that change things (separate from the assessment)**
 
