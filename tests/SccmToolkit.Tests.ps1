@@ -118,10 +118,13 @@ Describe 'ConvertFrom-SctCoMgmtWorkloadFlag' {
 Describe 'Invoke-SctAssessment' {
     It 'returns one row per check and turns a failed read into an Error row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access denied' }
-        $rows = @(Invoke-SctAssessment -SiteCode CON)
+        # 3>$null: the run warns about the checks it skips; that warning is tested further down.
+        $rows = @(Invoke-SctAssessment -SiteCode CON 3>$null)
         $rows.Count | Should -Be (Get-SctCheck).Count
         $rows[0].Priority | Should -Not -BeNullOrEmpty
-        ($rows | Where-Object { $_.Status -ne 'Error' }).Count | Should -Be 0
+        # Checks that read Windows on the server are Skipped when that is refused; every other check is Error.
+        @($rows | Where-Object { $_.Status -notin @('Error', 'Skipped') }).Count | Should -Be 0
+        @($rows | Where-Object { $_.Status -eq 'Skipped' }).Count | Should -Be 2
     }
 }
 
