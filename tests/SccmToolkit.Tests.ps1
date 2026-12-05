@@ -119,7 +119,99 @@ Describe 'Invoke-SctAssessment' {
     It 'returns one row per check and turns a failed read into an Error row' {
         Mock -ModuleName SccmToolkit Get-SctCimData { throw 'Access denied' }
         $rows = @(Invoke-SctAssessment -SiteCode CON)
-        $rows.Count | Should -Be 4
+        $rows.Count | Should -Be 9
         ($rows | Where-Object { $_.Status -ne 'Error' }).Count | Should -Be 0
+    }
+}
+
+Describe 'Test-SctClientOperatingSystem' {
+    It 'counts servers, workstations and other clients' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ResourceId = 1; OperatingSystemNameandVersion = 'Microsoft Windows NT Workstation 10.0' }
+            [pscustomobject]@{ ResourceId = 2; OperatingSystemNameandVersion = 'Microsoft Windows NT Workstation 10.0 (Tablet Edition)' }
+            [pscustomobject]@{ ResourceId = 3; OperatingSystemNameandVersion = 'Microsoft Windows NT Server 10.0' }
+            [pscustomobject]@{ ResourceId = 4; OperatingSystemNameandVersion = $null }
+        }
+        $r = Test-SctClientOperatingSystem -SiteCode CON
+        $r.Status | Should -Be 'Info'
+        $r.Data.Workstations | Should -Be 2
+        $r.Data.Servers | Should -Be 1
+        $r.Data.Other | Should -Be 1
+        $r.Summary | Should -Match 'Servers need their own plan'
+    }
+    It 'reports a site with no clients' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctClientOperatingSystem -SiteCode CON).Summary | Should -Match 'no client records'
+    }
+}
+
+Describe 'Test-SctApplication' {
+    It 'counts deployed, retired and superseded applications' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ CI_ID = 1; IsDeployed = $true; IsExpired = $false; IsSuperseded = $false; NumberOfDeploymentTypes = 2 }
+            [pscustomobject]@{ CI_ID = 2; IsDeployed = $false; IsExpired = $true; IsSuperseded = $false; NumberOfDeploymentTypes = 1 }
+            [pscustomobject]@{ CI_ID = 3; IsDeployed = $true; IsExpired = $false; IsSuperseded = $true; NumberOfDeploymentTypes = 1 }
+        }
+        $r = Test-SctApplication -SiteCode CON
+        $r.Data.Total | Should -Be 3
+        $r.Data.Deployed | Should -Be 2
+        $r.Data.Retired | Should -Be 1
+        $r.Data.Superseded | Should -Be 1
+        $r.Data.DeploymentTypes | Should -Be 4
+    }
+    It 'handles a site with no applications' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctApplication -SiteCode CON).Data.Total | Should -Be 0
+    }
+}
+
+Describe 'Test-SctTaskSequence' {
+    It 'separates task sequences with and without a boot image' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ PackageID = 'CON00001'; BootImageID = 'CON00005' }
+            [pscustomobject]@{ PackageID = 'CON00002'; BootImageID = '' }
+            [pscustomobject]@{ PackageID = 'CON00003'; BootImageID = $null }
+        }
+        $r = Test-SctTaskSequence -SiteCode CON
+        $r.Data.Total | Should -Be 3
+        $r.Data.WithBootImage | Should -Be 1
+        $r.Data.WithoutBootImage | Should -Be 2
+    }
+}
+
+Describe 'Test-SctSoftwareUpdatePoint' {
+    It 'lists each update point server once' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Software Update Point'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'CM01.contoso.com'; RoleName = 'SMS Software Update Point'; SiteCode = 'CON' }
+            [pscustomobject]@{ ServerName = 'CM02.contoso.com'; RoleName = 'SMS Software Update Point'; SiteCode = 'CON' }
+        }
+        $r = Test-SctSoftwareUpdatePoint -SiteCode CON
+        $r.Data.Count | Should -Be 2
+        $r.Summary | Should -Match 'scan source'
+    }
+    It 'reports when there is none' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctSoftwareUpdatePoint -SiteCode CON).Summary | Should -Match 'no software update point'
+    }
+}
+
+Describe 'Test-SctSiteBackupTask' {
+    It 'passes when the backup task is enabled' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ItemName = 'Rebuild Indexes'; TaskName = 'Rebuild Indexes'; Enabled = $false; DeviceName = ''; DaysOfWeek = 1 }
+            [pscustomobject]@{ ItemName = 'Backup SMS Site Server'; TaskName = 'Backup SMS Site Server'; Enabled = $true; DeviceName = ''; DaysOfWeek = 127 }
+        }
+        (Test-SctSiteBackupTask -SiteCode CON).Status | Should -Be 'Pass'
+    }
+    It 'warns when the backup task is off' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            [pscustomobject]@{ ItemName = 'Backup SMS Site Server'; TaskName = 'Backup SMS Site Server'; Enabled = $false; DeviceName = ''; DaysOfWeek = 127 }
+        }
+        (Test-SctSiteBackupTask -SiteCode CON).Status | Should -Be 'Warning'
+    }
+    It 'returns Error when the task is not found' {
+        Mock -ModuleName SccmToolkit Get-SctCimData { }
+        (Test-SctSiteBackupTask -SiteCode CON).Status | Should -Be 'Error'
     }
 }
