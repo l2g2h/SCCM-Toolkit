@@ -22,6 +22,8 @@ This page records where the ideas came from and the rules for using other people
 | Community health and documentation tools (see list below) | Mixed | Read to see which classes and settings experienced administrators look at. Several undocumented names used by this project's checks (for example the property list that holds client push accounts) are names those tools also read. No code copied |
 | [Maester](https://github.com/maester365/maester) | MIT | The model for the product shape: small tests with stable Ids, each with a Microsoft link. The planned Microsoft 365 half of this work will be a Maester pack |
 
+`Invoke-CmMigrationPack.ps1` follows the steps of the run script in the maintainer's own Copilot readiness pack (https://github.com/l2g2h/Maester-Copilot-Assessment, MIT, same publisher), and the pack's layout follows that pack's.
+
 ## The reference set
 
 In step 1 of the project, 30 public repositories were reviewed (ten each for assessment, health and migration). Their licences, as found in each repository's root on 2026-12-04, decide what may be done with them. Check again before relying on this: licences change, and one tool in this set changed its licence between versions.
