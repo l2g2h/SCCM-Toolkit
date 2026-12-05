@@ -2,7 +2,7 @@
 
 Read-only assessment checks for a Microsoft Configuration Manager site, for projects that move to co-management or to Intune only.
 
-Status: first trial. Nine checks. Unit tested with made-up data; not yet run against a live site.
+Status: first trial. Twelve checks. Unit tested with made-up data; not yet run against a live site.
 
 ## What it does
 
@@ -19,6 +19,9 @@ Each check is a PowerShell function that reads the SMS Provider over CIM and ret
 | SCT.SUP.001 | Software update points in use | Site system roles |
 | SCT.REPL.001 | Applications to replace | Applications and whether they are deployed, retired or superseded |
 | SCT.REPL.003 | Task sequences to replace | Task sequences and whether they use a boot image |
+| SCT.CLIENT.003 | Client push installation accounts | Site control data (undocumented) |
+| SCT.ACCT.001 | Network access accounts | Site control data (undocumented) |
+| SCT.DISC.001 | Discovery methods that are enabled | Site control data (undocumented); Heartbeat Discovery not covered |
 
 ## Requirements
 
@@ -43,7 +46,9 @@ Invoke-Pester -Container $container -Output Detailed
 
 ## Result row
 
-`Id`, `Name`, `Area`, `Status` (Pass, Warning, Fail, Info, Error), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `Data`, `CheckedAt`.
+`Id`, `Name`, `Area`, `Priority` (High, Medium, Low), `Status` (Pass, Warning, Fail, Info, Error), `Summary`, `SiteCode`, `Source` (the Microsoft Learn page behind the check), `DataSource` (Documented or Undocumented), `Data`, `CheckedAt`.
+
+`Get-SctCheck` lists every check with its priority. A check marked `Undocumented` reads site settings that Microsoft does not document; treat its result as unconfirmed until it has been compared with the console on a live site.
 
 ## Known gaps
 

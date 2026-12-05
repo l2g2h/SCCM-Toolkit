@@ -19,6 +19,25 @@ $script:SctSupportTable = @(
     [pscustomobject]@{ Build = 9088; Version = '2207'; SupportEnd = [datetime]'2024-02-12' }
 )
 
+# Every check, in run order. Priority follows the project's check list:
+# High = Microsoft documents it as blocking a cutover, or it is a known attack path; Medium = needs a
+# replacement or cleanup decision; Low = context. DataSource says whether Microsoft documents what the check
+# reads. 'Undocumented' checks need confirming against a live site.
+$script:SctCheckTable = @(
+    [pscustomobject]@{ Id = 'SCT.SITE.001'; Command = 'Test-SctSiteVersion'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SITE.002'; Command = 'Test-SctSiteBackupTask'; Priority = 'High'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.COMGMT.001'; Command = 'Test-SctCoManagement'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.CLIENT.001'; Command = 'Test-SctClientPush'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.CLIENT.003'; Command = 'Test-SctClientPushAccount'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.ACCT.001'; Command = 'Test-SctNetworkAccessAccount'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.DISC.001'; Command = 'Test-SctDiscoveryMethod'; Priority = 'High'; DataSource = 'Undocumented' }
+    [pscustomobject]@{ Id = 'SCT.CLIENT.002'; Command = 'Test-SctInactiveClient'; Priority = 'Medium'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.CLIENT.006'; Command = 'Test-SctClientOperatingSystem'; Priority = 'High'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.SUP.001'; Command = 'Test-SctSoftwareUpdatePoint'; Priority = 'High'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.001'; Command = 'Test-SctApplication'; Priority = 'High'; DataSource = 'Documented' }
+    [pscustomobject]@{ Id = 'SCT.REPL.003'; Command = 'Test-SctTaskSequence'; Priority = 'High'; DataSource = 'Documented' }
+)
+
 function Get-SctCimData {
     <#
     .SYNOPSIS
@@ -58,15 +77,20 @@ function New-SctResult {
         [string] $Source,
         $Data
     )
+    $meta = $script:SctCheckTable | Where-Object { $_.Id -eq $Id } | Select-Object -First 1
+    $priority = $null; $dataSource = $null
+    if ($meta) { $priority = $meta.Priority; $dataSource = $meta.DataSource }
     [pscustomobject]@{
         PSTypeName = 'SccmToolkit.Result'
         Id         = $Id
         Name       = $Name
         Area       = $Area
+        Priority   = $priority
         Status     = $Status
         Summary    = $Summary
         SiteCode   = $SiteCode
         Source     = $Source
+        DataSource = $dataSource
         Data       = $Data
         CheckedAt  = (Get-Date)
     }
@@ -417,6 +441,113 @@ function Test-SctSiteBackupTask {
     New-SctResult -Id $id -Name $name -Area $area -Status $status -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
 }
 
+function Test-SctClientPushAccount {
+    <#
+    .SYNOPSIS
+    Lists the client push installation accounts configured at the site.
+    .NOTES
+    Data source is not documented by Microsoft; confirm against a live site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.CLIENT.003'; $name = 'Client push installation accounts'; $area = 'Client deployment'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation'
+    $lists = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query "SELECT PropertyListName, Values FROM SMS_SCI_SCPropertyList WHERE PropertyListName='Reserved2'")
+    $accounts = @($lists | ForEach-Object { $_.Values } | Where-Object { $_ } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ Count = $accounts.Count; Accounts = $accounts }
+    if ($accounts.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No client push installation accounts are configured.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($accounts.Count) client push installation account(s). They hold local administrator rights on clients and must be removed at decommission."
+}
+
+function Test-SctNetworkAccessAccount {
+    <#
+    .SYNOPSIS
+    Reports whether network access accounts are configured at the site.
+    .NOTES
+    Data source is not documented by Microsoft; confirm against a live site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.ACCT.001'; $name = 'Network access accounts'; $area = 'Accounts'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts#network-access-account'
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_ClientComp WHERE SiteCode='{0}' AND ClientComponentName='Software Distribution'" -f $SiteCode))
+    if ($components.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary 'The software distribution client component was not found in the site control data.'
+    }
+    $accounts = @($components | ForEach-Object { $_.PropLists } |
+            Where-Object { $_ -and $_.PropertyListName -eq 'Network Access User Names' } |
+            ForEach-Object { $_.Values } | Where-Object { $_ } | ForEach-Object { [string]$_ } | Sort-Object -Unique)
+    $data = [pscustomobject]@{ Count = $accounts.Count; Accounts = $accounts }
+    if ($accounts.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Pass -SiteCode $SiteCode -Source $source -Data $data `
+            -Summary 'No network access account is configured.'
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Warning -SiteCode $SiteCode -Source $source -Data $data `
+        -Summary "$($accounts.Count) network access account(s) configured. Keep their rights minimal and retire them at decommission."
+}
+
+function Test-SctDiscoveryMethod {
+    <#
+    .SYNOPSIS
+    Lists which Active Directory and network discovery methods are enabled.
+    .NOTES
+    Heartbeat Discovery is not covered. The setting names are not documented by Microsoft; confirm against a live site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $SiteCode,
+        [string] $SiteServer = 'localhost',
+        $CimSession
+    )
+    $id = 'SCT.DISC.001'; $name = 'Discovery methods that are enabled'; $area = 'Discovery'
+    $source = 'https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery'
+    $known = @(
+        @{ Component = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Method = 'Active Directory System Discovery' }
+        @{ Component = 'SMS_AD_USER_DISCOVERY_AGENT'; Method = 'Active Directory User Discovery' }
+        @{ Component = 'SMS_AD_SECURITY_GROUP_DISCOVERY_AGENT'; Method = 'Active Directory Group Discovery' }
+        @{ Component = 'SMS_AD_FOREST_DISCOVERY_MANAGER'; Method = 'Active Directory Forest Discovery' }
+        @{ Component = 'SMS_NETWORK_DISCOVERY'; Method = 'Network Discovery' }
+    )
+    $components = @(Get-SctCimData -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession `
+            -Query ("SELECT * FROM SMS_SCI_Component WHERE SiteCode='{0}' AND ComponentName LIKE '%DISCOVERY%'" -f $SiteCode))
+    $data = @()
+    foreach ($entry in $known) {
+        $component = $components | Where-Object { $_.ComponentName -eq $entry.Component } | Select-Object -First 1
+        if (-not $component) { continue }
+        $setting = @($component.Props) | Where-Object { $_ -and $_.PropertyName -eq 'SETTINGS' } | Select-Object -First 1
+        $enabled = $false
+        if ($setting) { $enabled = ([string]$setting.Value1 -eq 'ACTIVE') }
+        $data += [pscustomobject]@{ Method = $entry.Method; Enabled = $enabled }
+    }
+    if ($data.Count -eq 0) {
+        return New-SctResult -Id $id -Name $name -Area $area -Status Error -SiteCode $SiteCode -Source $source `
+            -Summary 'No discovery components were found in the site control data.'
+    }
+    $enabledNames = @($data | Where-Object { $_.Enabled } | ForEach-Object { $_.Method })
+    if ($enabledNames.Count -eq 0) {
+        $summary = 'No Active Directory or network discovery method is enabled.'
+    }
+    else {
+        $summary = "Enabled: $($enabledNames -join ', '). Discovery must be turned off before the site is decommissioned."
+    }
+    New-SctResult -Id $id -Name $name -Area $area -Status Info -SiteCode $SiteCode -Source $source -Data $data -Summary $summary
+}
+
 function Invoke-SctAssessment {
     <#
     .SYNOPSIS
@@ -432,29 +563,29 @@ function Invoke-SctAssessment {
     )
     if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
     $common = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
-    $checks = [ordered]@{
-        'SCT.SITE.001'   = 'Test-SctSiteVersion'
-        'SCT.COMGMT.001' = 'Test-SctCoManagement'
-        'SCT.CLIENT.001' = 'Test-SctClientPush'
-        'SCT.CLIENT.002' = 'Test-SctInactiveClient'
-        'SCT.CLIENT.006' = 'Test-SctClientOperatingSystem'
-        'SCT.SITE.002'   = 'Test-SctSiteBackupTask'
-        'SCT.SUP.001'    = 'Test-SctSoftwareUpdatePoint'
-        'SCT.REPL.001'   = 'Test-SctApplication'
-        'SCT.REPL.003'   = 'Test-SctTaskSequence'
-    }
-    foreach ($checkId in $checks.Keys) {
-        $command = $checks[$checkId]
+    foreach ($check in $script:SctCheckTable) {
         try {
-            & $command @common
+            & $check.Command @common
         }
         catch {
-            New-SctResult -Id $checkId -Name $command -Area 'Run' -Status Error -SiteCode $SiteCode `
+            New-SctResult -Id $check.Id -Name $check.Command -Area 'Run' -Status Error -SiteCode $SiteCode `
                 -Summary ("The check could not run: {0}" -f $_.Exception.Message)
         }
     }
 }
 
-Export-ModuleMember -Function Invoke-SctAssessment, Test-SctSiteVersion, Test-SctCoManagement, Test-SctClientPush,
-    Test-SctInactiveClient, Test-SctClientOperatingSystem, Test-SctSiteBackupTask, Test-SctSoftwareUpdatePoint,
-    Test-SctApplication, Test-SctTaskSequence, Get-SctSiteCode, Get-SctSupportTable, ConvertFrom-SctCoMgmtWorkloadFlag
+function Get-SctCheck {
+    <#
+    .SYNOPSIS
+    Lists every check with its priority and whether Microsoft documents its data source.
+    #>
+    [CmdletBinding()]
+    param()
+    $script:SctCheckTable
+}
+
+Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCode, Get-SctSupportTable,
+    ConvertFrom-SctCoMgmtWorkloadFlag, Test-SctSiteVersion, Test-SctSiteBackupTask, Test-SctCoManagement,
+    Test-SctClientPush, Test-SctClientPushAccount, Test-SctNetworkAccessAccount, Test-SctDiscoveryMethod,
+    Test-SctInactiveClient, Test-SctClientOperatingSystem, Test-SctSoftwareUpdatePoint, Test-SctApplication,
+    Test-SctTaskSequence
