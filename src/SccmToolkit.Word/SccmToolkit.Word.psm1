@@ -400,4 +400,156 @@ function Export-SctIntuneWordReport {
     Export-MtWordDocument -Path $Path -Body $body.ToString() -AccentColor $AccentColor -FooterText $footer -Landscape
 }
 
-Export-ModuleMember -Function Export-SctWordReport, Export-SctIntuneWordReport
+function Export-SctSiteWordDocument {
+    <#
+    .SYNOPSIS
+    Writes the site documentation as one Word document.
+    .DESCRIPTION
+    Takes the inventory that Get-SctSiteInventory read (or the site-inventory.json that Export-SctSiteInventory
+    and Invoke-SccmAssessment.ps1 wrote into the documentation folder) and writes it as a Word document: a
+    contents table of what was read, then one chapter per group (what must be rebuilt in Intune, who gets what,
+    Windows updates, the site itself) with one table per listing.
+
+    A Word table of thousands of rows is of no use to a reader, so a listing longer than -MaxRows is cut there
+    and the document says how many rows are left out and names the data file that holds them all.
+
+    The site is not contacted: this only reads the inventory it is given. Nothing is sent anywhere.
+    .PARAMETER InventoryPath
+    The site-inventory.json file, or the documentation folder that holds it.
+    .PARAMETER Inventory
+    The object Get-SctSiteInventory returned, instead of a file.
+    .PARAMETER Path
+    The .docx file to write.
+    .PARAMETER Group
+    Only these groups: Rebuild, Assign, Updates, Site. Default: all four.
+    .PARAMETER MaxRows
+    The most rows of one listing to put in the document. Default 200. 0 means no limit.
+    .PARAMETER Title
+    Title on the first page.
+    .PARAMETER PreparedFor
+    Organization named on the first page. Optional.
+    .PARAMETER PreparedBy
+    Author named on the first page and in the footer. Optional.
+    .PARAMETER AccentColor
+    Colour of the title, headings and table headers as six hexadecimal digits.
+    .EXAMPLE
+    Export-SctSiteWordDocument -InventoryPath .\Output\20261210-090000\documentation -Path .\Site.docx -PreparedFor 'Contoso'
+    .EXAMPLE
+    Get-SctSiteInventory -SiteCode CON | ForEach-Object { Export-SctSiteWordDocument -Inventory $_ -Path .\Site.docx -Group Rebuild -MaxRows 0 }
+    .OUTPUTS
+    The full path of the document.
+    .NOTES
+    The document names servers, accounts, collections and software of the site: treat it as confidential.
+    Not yet opened in Microsoft Word, and not yet written from the inventory of a live site.
+    #>
+    [CmdletBinding(DefaultParameterSetName = 'Path')]
+    param(
+        [Parameter(Mandatory = $true, ParameterSetName = 'Path')][string] $InventoryPath,
+        [Parameter(Mandatory = $true, ParameterSetName = 'Object')][object] $Inventory,
+        [Parameter(Mandatory = $true)][string] $Path,
+        [ValidateSet('Rebuild', 'Assign', 'Updates', 'Site')][string[]] $Group = @('Rebuild', 'Assign', 'Updates', 'Site'),
+        [ValidateRange(0, 100000)][int] $MaxRows = 200,
+        [string] $Title = 'Configuration Manager site documentation',
+        [string] $PreparedFor = '',
+        [string] $PreparedBy = '',
+        [string] $AccentColor = '1F3864'
+    )
+    if ($PSCmdlet.ParameterSetName -eq 'Path') {
+        $file = $InventoryPath
+        if (Test-Path -LiteralPath $file -PathType Container) { $file = Join-Path $file 'site-inventory.json' }
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "No site inventory at '$file'. Give the site-inventory.json file or the documentation folder of a run." }
+        $Inventory = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    }
+    $listings = @(Get-SctWordValue $Inventory 'Listings')
+    if ($listings.Count -eq 0) { throw 'The inventory holds no listings.' }
+    $siteCode = [string](Get-SctWordValue $Inventory 'SiteCode')
+    $readAt = [string](Get-SctWordValue $Inventory 'ReadAt')
+    $version = [string](Get-SctWordValue $Inventory 'Version')
+    $groupTitle = @{ Rebuild = 'What must be rebuilt in Intune'; Assign = 'Who gets what'; Updates = 'Windows updates'; Site = 'The site itself' }
+    $statusWord = @{ Read = 'Read'; Empty = 'Nothing found'; NotRead = 'Could not be read' }
+    $total = 12960
+    $body = New-Object System.Text.StringBuilder
+
+    [void]$body.Append((Get-MtWordParagraph -Text $Title -Style Title))
+    $sub = (Get-Date).ToString('yyyy-MM-dd')
+    if ($siteCode) { $sub = "Site $siteCode   |   $sub" }
+    [void]$body.Append((Get-MtWordParagraph -Text $sub -Style Subtitle))
+    if ($PreparedFor) { [void]$body.Append((Get-MtWordParagraph -Text "Prepared for $PreparedFor")) }
+    if ($PreparedBy) { [void]$body.Append((Get-MtWordParagraph -Text "Prepared by $PreparedBy")) }
+    $how = 'This document lists what a read-only run found in the Configuration Manager site. Nothing was changed in the site.'
+    if ($readAt) { $how += " The site was read at $readAt." }
+    [void]$body.Append((Get-MtWordParagraph -Text $how -Style Note))
+
+    [void]$body.Append((Get-MtWordParagraph -Text 'What was read' -Style Heading1))
+    $contents = New-Object System.Collections.Generic.List[object]
+    foreach ($name in $Group) {
+        foreach ($listing in @($listings | Where-Object { [string](Get-SctWordValue $_ 'Group') -eq $name })) {
+            $status = [string](Get-SctWordValue $listing 'Status')
+            $shown = $status
+            if ($statusWord.ContainsKey($status)) { $shown = $statusWord[$status] }
+            $contents.Add(@($groupTitle[$name], [string](Get-SctWordValue $listing 'Title'), $shown, "$(@(Get-SctWordValue $listing 'Rows').Count)"))
+        }
+    }
+    [void]$body.Append((Get-MtWordTable -Header 'Chapter', 'Listing', 'State', 'Rows' -Row $contents.ToArray() -Width 3600, 6160, 2000, 1200 -HeaderFill $AccentColor))
+    [void]$body.Append((Get-MtWordParagraph -Text '"Could not be read" means the site refused or does not offer that listing; it does not mean the site has none.' -Style Note))
+
+    foreach ($name in $Group) {
+        $inGroup = @($listings | Where-Object { [string](Get-SctWordValue $_ 'Group') -eq $name })
+        if ($inGroup.Count -eq 0) { continue }
+        [void]$body.Append((Get-MtWordParagraph -Text $groupTitle[$name] -Style Heading1))
+        foreach ($listing in $inGroup) {
+            $key = [string](Get-SctWordValue $listing 'Key')
+            $status = [string](Get-SctWordValue $listing 'Status')
+            $tableRows = @(Get-SctWordValue $listing 'Rows' | Where-Object { $null -ne $_ })
+            [void]$body.Append((Get-MtWordParagraph -Text ([string](Get-SctWordValue $listing 'Title')) -Style Heading2 -KeepNext))
+            $why = [string](Get-SctWordValue $listing 'Why')
+            if ($why) { [void]$body.Append((Get-MtWordParagraph -Text $why)) }
+            if ($status -eq 'NotRead') {
+                [void]$body.Append((Get-MtWordParagraph -Text "Could not be read: $([string](Get-SctWordValue $listing 'Note'))" -Style Note))
+                continue
+            }
+            if ($tableRows.Count -eq 0) {
+                [void]$body.Append((Get-MtWordParagraph -Text 'Nothing found.' -Style Note))
+                continue
+            }
+            $columns = @(Get-SctWordValue $listing 'Columns' | Where-Object { $null -ne $_ })
+            $properties = @($columns | ForEach-Object { [string](Get-SctWordValue $_ 'Property') })
+            $headings = @($columns | ForEach-Object { [string](Get-SctWordValue $_ 'Heading') })
+            if ($properties.Count -eq 0) {
+                $properties = @($tableRows[0].PSObject.Properties | ForEach-Object { $_.Name })
+                $headings = $properties
+            }
+            $shownRows = $tableRows
+            if ($MaxRows -gt 0 -and $tableRows.Count -gt $MaxRows) { $shownRows = @($tableRows | Select-Object -First $MaxRows) }
+            $list = New-Object System.Collections.Generic.List[object]
+            foreach ($item in $shownRows) {
+                $cells = New-Object System.Collections.Generic.List[object]
+                foreach ($property in $properties) {
+                    $cell = Get-SctWordValue $item $property
+                    if ($null -eq $cell) { $cell = '' }
+                    $text = (@($cell) | ForEach-Object { "$_" }) -join '; '
+                    if ($text.Length -gt 400) { $text = $text.Substring(0, 400) + ' ...' }
+                    $cells.Add($text)
+                }
+                $list.Add($cells.ToArray())
+            }
+            $each = [int][math]::Floor($total / $properties.Count)
+            $widths = @($properties | ForEach-Object { $each })
+            [void]$body.Append((Get-MtWordTable -Header $headings -Row $list.ToArray() -Width $widths -HeaderFill $AccentColor))
+            if ($shownRows.Count -lt $tableRows.Count) {
+                [void]$body.Append((Get-MtWordParagraph -Text "The first $($shownRows.Count) of $($tableRows.Count) rows are shown. All of them, with every property the site returned, are in data\$key.csv and data\$key.json in the documentation folder." -Style Note))
+            }
+        }
+    }
+
+    [void]$body.Append((Get-MtWordParagraph -Text 'About this document' -Style Heading1))
+    $about = 'The listings come from the SMS Provider of the site, read with the toolkit''s read-only account. Values whose name suggests a secret are never kept. The listings have not yet been compared with the console of a live site by the toolkit''s maintainers: check anything you act on.'
+    if ($version) { $about += " Toolkit site module $version." }
+    [void]$body.Append((Get-MtWordParagraph -Text $about))
+
+    $footer = $Title
+    if ($PreparedBy) { $footer = "$Title   |   $PreparedBy" }
+    Export-MtWordDocument -Path $Path -Body $body.ToString() -AccentColor $AccentColor -FooterText $footer -Landscape
+}
+
+Export-ModuleMember -Function Export-SctWordReport, Export-SctIntuneWordReport, Export-SctSiteWordDocument

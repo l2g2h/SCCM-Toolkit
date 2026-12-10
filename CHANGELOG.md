@@ -15,6 +15,9 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   fields only.
 - Not listed, on purpose or by limit: the content of configuration items and policies beyond their names; the
   hardware of site servers; accounts as a list of their own.
+- **The site documentation as a Word document** (Word module 0.4.0): `Export-SctSiteWordDocument`, written from
+  the saved inventory, one chapter per group and one table per listing; long listings are cut at `-MaxRows` (200)
+  and point to the data files. `Export-SccmReportSet.ps1` writes it when the documentation folder is there.
 
 ## Site documentation, the detail listings: site module 0.19.0 (not yet read from a live site)
 

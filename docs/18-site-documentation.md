@@ -61,6 +61,15 @@ Five listings fetch each object in full, one extra read per object: applications
 
 An object that cannot be read in full gives one row that says so; the listing goes on.
 
+## As a Word document
+
+```powershell
+Import-Module .\src\SccmToolkit.Word\SccmToolkit.Word.psd1
+Export-SctSiteWordDocument -InventoryPath .\Output\<run>\documentation -Path '.\Site documentation.docx' -PreparedFor 'Contoso'
+```
+
+One chapter per group, one table per listing, with a table up front of what was read, what was empty and what could not be read. A listing longer than 200 rows is cut there and the document names the data file that holds the rest (`-MaxRows 0` for no limit; `-Group` for some chapters only). `Export-SccmReportSet.ps1` writes it as `Site documentation.docx` when the run's `documentation` folder sits beside the results file. The site is not contacted: the document is written from `site-inventory.json`. Not yet opened in Microsoft Word.
+
 ## Secrets are never kept
 
 A property whose name contains `password`, `secret`, `credential` or `privatekey` is never written, on a page or in a data file: only "(set, not shown)" or "(not set)". The app registrations listing asks the site for three named fields only (ID, client app or not, when the secret expires). Command lines of programs and task sequence steps are shown as stored, and those can carry keys: treat the output as confidential.
