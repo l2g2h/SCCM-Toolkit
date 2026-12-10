@@ -2,6 +2,8 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
+**Pull request numbers:** this repository was recreated on 2026-12-10 in Git's standard format (the Maester pack index could not fetch the first one, which used SHA-256). Pull requests 1 to 35 named below and in the documents, and the first two releases, are in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive); numbering started again at 1 here. See `docs/04-maintaining.md`, "Where the early history is".
+
 ## Site documentation, the detail listings: site module 0.19.0 (unreleased, not yet read from a live site)
 
 - Five more listings (35 in all): collection membership rules, maintenance windows, task sequence steps (groups and

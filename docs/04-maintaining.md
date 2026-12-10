@@ -143,7 +143,7 @@ On GitHub: every push and pull request runs the same tests twice, once under Win
 
 Two things in the workflow look odd and are deliberate:
 
-- **It clones with `git clone` instead of `actions/checkout`.** This repository was created with SHA-256 object names, and the checkout action could not fetch it ("couldn't find remote ref"). If the repository is ever recreated with the default format, the standard action can be used again.
+- **It clones with `git clone` instead of `actions/checkout`.** The first repository of this project used SHA-256 object names, and the checkout action could not fetch it ("couldn't find remote ref"). The repository has since been recreated in the standard format (see "Where the early history is" below); the plain clone works with either and is kept. The standard action could be used again.
 - **There are two separate jobs instead of one job with a matrix.** A step's `shell:` cannot use the `matrix` value, and the shell is exactly what differs (`powershell` = 5.1, `pwsh` = 7).
 
 What the unit tests prove: the logic of each check, for the data shapes the tests invent. What they cannot prove: that a real site returns data in that shape. Only a run against a live site does that.
@@ -223,3 +223,11 @@ Anything other than `contoso`, `fabrikam`, `learn.microsoft.com`, `github.com` a
 | `SMS_ComponentSummarizer` returns nothing | The class needs a `TallyInterval` in the `WHERE` clause |
 | `$name:` inside a double-quoted string | PowerShell reads it as a drive-qualified variable. Write `${name}:` |
 | A function works when called directly but "is not recognized" from outside | It is missing from `Export-ModuleMember` or from `FunctionsToExport` |
+
+## Where the early history is
+
+This repository was created on 2026-12-10. The project's work before that date lives in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive): pull requests 1 to 35, their review pages, and the first two releases. The commits themselves were carried over here, so `git log` shows the whole history; only the commit names differ, and **a pull request number of 35 or lower in a commit message, in the changelog or in these documents refers to the archive**. Numbering started again at 1 here.
+
+Why it was recreated: the first repository had been created with GitHub's preview option "Choose hash algorithm" set to SHA-256. That cannot be changed afterwards, and tools that expect Git's standard format could not fetch from it: GitHub's own checkout action, and the Maester pack index, which answered "git fetch failed: couldn't find remote ref". Installing with `Install-MtPack` worked; listing did not. After the move the pack was listed at once.
+
+If you create a repository for a Maester pack, or fork this work into a new one: on GitHub's "Create a new repository" form, set **Choose hash algorithm** to **SHA-1**. How the history was carried over, for anyone who has to do the same: a mirror clone of the old repository, a new local repository made with `git init --object-format=sha1`, `git fast-export --signed-tags=strip --reencode=yes refs/heads/main --tags` piped into `git fast-import`, and a push of `main` to a new, completely empty repository.

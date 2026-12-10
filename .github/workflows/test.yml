@@ -9,8 +9,9 @@ jobs:
     name: Pester on Windows PowerShell 5.1
     runs-on: windows-latest
     steps:
-      # Plain clone instead of actions/checkout: this repository uses SHA-256 object names,
-      # which the checkout action could not fetch.
+      # Plain clone instead of actions/checkout. This dates from the first repository, which used
+      # SHA-256 object names that the checkout action could not fetch (see docs/04-maintaining.md).
+      # The plain clone works with either format and is kept.
       - name: Get the code
         shell: powershell
         env:
@@ -34,8 +35,9 @@ jobs:
     name: Pester on PowerShell 7
     runs-on: windows-latest
     steps:
-      # Plain clone instead of actions/checkout: this repository uses SHA-256 object names,
-      # which the checkout action could not fetch.
+      # Plain clone instead of actions/checkout. This dates from the first repository, which used
+      # SHA-256 object names that the checkout action could not fetch (see docs/04-maintaining.md).
+      # The plain clone works with either format and is kept.
       - name: Get the code
         shell: pwsh
         env:
