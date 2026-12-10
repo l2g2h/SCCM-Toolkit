@@ -18,6 +18,10 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - **The site documentation as a Word document** (Word module 0.4.0): `Export-SctSiteWordDocument`, written from
   the saved inventory, one chapter per group and one table per listing; long listings are cut at `-MaxRows` (200)
   and point to the data files. `Export-SccmReportSet.ps1` writes it when the documentation folder is there.
+- **Privacy fix in the Maester pack (0.5.5):** when the site results file is missing or unreadable, the imported
+  site tests no longer write its full path into their result (a path under `C:\Users\<name>` carried a Windows
+  user name into results files and reports). They show the path relative to the run folder, or the last folder
+  and the file name. The opening words "This test could not run" are unchanged.
 
 ## Site documentation, the detail listings: site module 0.19.0 (not yet read from a live site)
 
