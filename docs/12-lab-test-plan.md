@@ -37,6 +37,50 @@ Export-SctVerificationSheet -Result $rows -Path (Join-Path $run.FullName 'worksh
 Keep: the `doc` folder and `worksheet.md`. The worksheet lists, per check, where to look in the console to
 confirm the finding.
 
+### A2. The site documentation (from site module 0.18.0 on)
+
+The run above also wrote `documentation` inside the run folder: a front page, a page per group, and a CSV and a
+JSON file per listing. None of its 35 listings has been read from a live site before, so this is its first proof.
+
+1. Open `documentation\index.html` from the newest run folder. Look at the column **Read**:
+   - "Could not be read" names a listing whose class this site does not have or the account may not read. The
+     reason is on the group page.
+   - On the group pages, a line "The site returned no property named ..." names a column that stayed empty.
+   Both are faults in the listing's definition, not in the site. They are what this run is meant to find.
+2. Compare a handful of listings with the console. The row count is enough; no screenshot needed unless they differ.
+
+| Listing | Where in the console |
+|---|---|
+| Applications and deployment types | Software Library > Application Management > Applications |
+| Packages | Software Library > Application Management > Packages |
+| Task sequences, and the steps of one | Software Library > Operating Systems > Task Sequences > (one) > Edit |
+| Collections, and the rules of one | Assets and Compliance > Device Collections > (one) > Properties > Membership Rules |
+| Maintenance windows of one collection | Assets and Compliance > Device Collections > (one) > Properties > Maintenance Windows |
+| Deployments | Monitoring > Deployments |
+| Client settings, and the values of a custom one | Administration > Client Settings |
+| Software update groups | Software Library > Software Updates > Software Update Groups |
+| Automatic deployment rules | Software Library > Software Updates > Automatic Deployment Rules |
+| Site system roles | Administration > Site Configuration > Servers and Site System Roles |
+| Boundaries and boundary groups | Administration > Hierarchy Configuration > Boundaries, and Boundary Groups |
+| Administrative users and security roles | Administration > Security > Administrative Users, and Security Roles |
+
+3. Pack the run folder to hand over (it holds the assessment and the documentation), and delete the zip after
+   you have uploaded it:
+
+```powershell
+$run = Get-ChildItem C:\SCCM-Toolkit-v14\Output -Directory | Sort-Object Name | Select-Object -Last 1
+$zip = "$env:USERPROFILE\Desktop\sccm-lab-run-$($run.Name).zip"
+Compress-Archive -Path $run.FullName -DestinationPath $zip -Force
+Write-Host "Upload this file to the chat, then delete it: $zip"
+# After uploading:
+# Remove-Item $zip
+```
+
+The lab kit's site has little in it (few or no applications, task sequences or custom client settings). A listing
+that reads "None at this site" proves the read worked, not that its columns are right. Where you can, create one
+application, one custom client settings object and one collection with a query rule and a maintenance window
+before the run, so those listings have a row to show.
+
 ## B. On the client VM (device module)
 
 PowerShell as administrator. Same download block as in A, then:
