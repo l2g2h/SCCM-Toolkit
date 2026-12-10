@@ -4,7 +4,19 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 **Pull request numbers:** this repository was recreated on 2026-12-10 in Git's standard format (the Maester pack index could not fetch the first one, which used SHA-256). Pull requests 1 to 35 named below and in the documents, and the first two releases, are in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive); numbering started again at 1 here. See `docs/04-maintaining.md`, "Where the early history is".
 
-## Site documentation, the detail listings: site module 0.19.0 (unreleased, not yet read from a live site)
+## Site documentation, level with a full "list everything" document: site module 0.20.0 (unreleased, not yet read from a live site)
+
+- Eight more listings (43 in all), closing the gap with what a full documentation script covers: site settings, site
+  features, cloud services with tenants and app registrations, every setting of every site system role, site-wide
+  client settings (client push among them), software update point settings, configuration items, and the default
+  client settings next to the custom ones.
+- **Secrets are never kept.** A property whose name suggests a secret is written as "(set, not shown)" or "(not
+  set)" on the pages and in the data files; a test checks it. The app registrations listing asks for three named
+  fields only.
+- Not listed, on purpose or by limit: the content of configuration items and policies beyond their names; the
+  hardware of site servers; accounts as a list of their own.
+
+## Site documentation, the detail listings: site module 0.19.0 (not yet read from a live site)
 
 - Five more listings (35 in all): collection membership rules, maintenance windows, task sequence steps (groups and
   steps in order), the values of custom client settings, and discovery method settings.

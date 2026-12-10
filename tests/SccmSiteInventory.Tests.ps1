@@ -42,6 +42,16 @@ Describe 'Get-SctSiteInventory' {
     It 'names a page field the site did not return instead of hiding it' {
         ($script:Inventory.Listings | Where-Object { $_.Key -eq 'sites' }).Note | Should -Match 'no property named: BuildNumber'
     }
+    It 'never keeps a property whose name suggests a secret, on the page or in the data' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM SMS_DistributionPointInfo') { return @([pscustomobject]@{ ServerName = 'con-dp01'; SiteCode = 'CON'; IsPXE = $true; PXEPassword = 'hunter2'; OtherSecretKey = '' }) }
+            return @()
+        }
+        $points = (Get-SctSiteInventory -SiteCode CON -Group Site).Listings | Where-Object { $_.Key -eq 'distribution-points' }
+        $points.Rows[0].PXEPassword | Should -Be '(set, not shown)'
+        $points.Data[0].OtherSecretKey | Should -Be '(not set)'
+        ($points | ConvertTo-Json -Depth 5) | Should -Not -Match 'hunter2'
+    }
     It 'sorts a listing by its sort field and reads only the groups asked for' {
         @(($script:Inventory.Listings | Where-Object { $_.Key -eq 'collections' }).Rows | ForEach-Object { $_.Name }) | Should -Be @('A', 'B')
         @((Get-SctSiteInventory -SiteCode CON -Group Updates).Listings | ForEach-Object { $_.Group } | Sort-Object -Unique) | Should -Be @('Updates')
@@ -87,11 +97,16 @@ Describe 'The listings that fetch each object in full' {
             if ($Query -match 'FROM SMS_Collection WHERE IsBuiltIn = 0') { return @([pscustomobject]@{ Name = 'All laptops'; CollectionID = 'CON00010' }, [pscustomobject]@{ Name = 'Broken'; CollectionID = 'CON00012' }, [pscustomobject]@{ Name = 'Empty'; CollectionID = 'CON00011' }) }
             if ($Query -match 'FROM SMS_CollectionSettings') { return @([pscustomobject]@{ CollectionID = 'CON00010'; Kind = 'Settings' }) }
             if ($Query -match 'FROM SMS_TaskSequencePackage') { return @([pscustomobject]@{ Name = 'Build Windows 11'; PackageID = 'CON00020' }) }
-            if ($Query -match 'FROM SMS_ClientSettings') { return @([pscustomobject]@{ Name = 'Workstations'; Priority = 1 }) }
+            if ($Query -match 'FROM SMS_ClientSettingsDefault') { return @([pscustomobject]@{ Name = 'Default'; IsDefault = $true }) }
+            if ($Query -match 'FROM SMS_ClientSettings$') { return @([pscustomobject]@{ Name = 'Workstations'; Priority = 1 }) }
+            if ($Query -match 'FROM SMS_SCI_ClientConfig') { return @([pscustomobject]@{ SiteCode = 'CON'; ItemName = 'Client Properties'; ClientComponentName = 'Configuration Management Agent'; Props = @([pscustomobject]@{ PropertyName = 'Push Enabled'; Value = 1; Value1 = ''; Value2 = '' }, [pscustomobject]@{ PropertyName = 'Push Account Password'; Value = 0; Value1 = 'hunter2'; Value2 = '' }); PropLists = @() }) }
+            if ($Query -match 'FROM SMS_SCI_SysResUse') { return @([pscustomobject]@{ SiteCode = 'CON'; RoleName = 'SMS Distribution Point'; NetworkOSPath = '\\con-dp01.contoso.example'; Props = @([pscustomobject]@{ PropertyName = 'IsPXE'; Value = 1; Value1 = ''; Value2 = '' }); PropLists = @() }) }
+            if ($Query -match 'FROM SMS_SCI_SiteDefinition') { return @([pscustomobject]@{ SiteCode = 'CON'; SiteName = 'Contoso primary'; Props = @([pscustomobject]@{ PropertyName = 'IISSSLState'; Value = 224; Value1 = ''; Value2 = '' }); PropLists = @() }) }
             if ($Query -match 'FROM SMS_SCI_Component') {
                 return @(
                     [pscustomobject]@{ SiteCode = 'CON'; ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'ACTIVE'; Value2 = '' }); PropLists = @([pscustomobject]@{ PropertyListName = 'AD Containers'; Values = @('LDAP://OU=PCs,DC=contoso,DC=example', '0') }) }
                     [pscustomobject]@{ SiteCode = 'CON'; ComponentName = 'SMS_POLICY_PROVIDER'; Props = @([pscustomobject]@{ PropertyName = 'X'; Value = 1; Value1 = ''; Value2 = '' }); PropLists = @() }
+                    [pscustomobject]@{ SiteCode = 'CON'; ComponentName = 'SMS_WSUS_CONFIGURATION_MANAGER'; Props = @([pscustomobject]@{ PropertyName = 'Sync Supersedence Age'; Value = 3; Value1 = ''; Value2 = '' }); PropLists = @([pscustomobject]@{ PropertyListName = 'SupportedUpdateLanguages'; Values = @('en', 'de') }) }
                 )
             }
             return @()
@@ -108,6 +123,7 @@ Describe 'The listings that fetch each object in full' {
             if ($Object.PSObject.Properties['Name'] -and $Object.Name -eq 'Empty') { return [pscustomobject]@{ CollectionRules = @() } }
             if ($Object.PSObject.Properties['PackageID']) { return [pscustomobject]@{ Sequence = '<sequence version="3.10"><group name="Install"><step type="SMS_TaskSequence_ApplyOperatingSystemAction" name="Apply OS"><action>OSDApplyOS.exe /image:CON00030</action></step><group name="Drivers" disable="true"><step type="SMS_TaskSequence_RunCommandLineAction" name="Run"><action>cmd /c echo</action></step></group></group><step type="SMS_TaskSequence_RebootAction" name="Last"><action>smsboot.exe</action></step></sequence>' } }
             if ($Object.PSObject.Properties['Priority']) { return [pscustomobject]@{ AgentConfigurations = @([pscustomobject]@{ RuleClass = 'SMS_SoftwareUpdatesClientConfig'; AgentID = 9; Enabled = $true; ScanSchedule = '0001'; Unset = $null }) } }
+            if ($Object.PSObject.Properties['IsDefault']) { return [pscustomobject]@{ AgentConfigurations = @([pscustomobject]@{ RuleClass = 'SMS_ClientAgentConfig'; AgentID = 1; PolicyRequestAssignmentTimeout = 60 }) } }
             return [pscustomobject]@{ ServiceWindows = @([pscustomobject]@{ Name = 'Sunday night'; Description = ''; IsEnabled = $true; ServiceWindowType = 1; Duration = 240; StartTime = '20260104020000.000000+***'; RecurrenceType = 3 }) }
         }
         $script:Detail = Get-SctSiteInventory -SiteCode CON -SkipApplicationDetail
@@ -136,8 +152,8 @@ Describe 'The listings that fetch each object in full' {
     }
     It 'lists each value of a custom client settings object and leaves unset ones out' {
         $values = @(& $script:Rows 'client-setting-values')
-        @($values | ForEach-Object { $_.Setting }) | Should -Be @('Enabled', 'ScanSchedule')
-        $values[0].Agent | Should -Be 'SoftwareUpdatesClientConfig'
+        @($values | ForEach-Object { "$($_.ClientSettings): $($_.Setting)" }) | Should -Be @('Default Client Settings: PolicyRequestAssignmentTimeout', 'Workstations: Enabled', 'Workstations: ScanSchedule')
+        $values[1].Agent | Should -Be 'SoftwareUpdatesClientConfig'
     }
     It 'lists the settings of discovery methods only' {
         $settings = @(& $script:Rows 'discovery-settings')
@@ -148,5 +164,22 @@ Describe 'The listings that fetch each object in full' {
         $keys = @((Get-SctSiteInventory -SiteCode CON -SkipApplicationDetail -SkipObjectDetail).Listings | ForEach-Object { $_.Key })
         foreach ($key in 'collection-rules', 'maintenance-windows', 'task-sequence-steps', 'client-setting-values') { $keys | Should -Not -Contain $key }
         $keys | Should -Contain 'discovery-settings'
+    }
+    It 'lists site settings, role settings, client components and update point settings as the site stores them' {
+        (@(& $script:Rows 'site-definition'))[0].Setting | Should -Be 'IISSSLState'
+        (@(& $script:Rows 'site-system-role-settings'))[0].Item | Should -Be 'SMS Distribution Point on con-dp01.contoso.example'
+        $update = @(& $script:Rows 'update-point-settings')
+        @($update | ForEach-Object { $_.Item } | Sort-Object -Unique) | Should -Be @('SMS_WSUS_CONFIGURATION_MANAGER')
+        ($update | Where-Object { $_.Setting -eq 'SupportedUpdateLanguages' }).Value1 | Should -Be 'en; de'
+    }
+    It 'never shows the value of a setting whose name suggests a secret' {
+        $client = @(& $script:Rows 'client-component-settings')
+        ($client | Where-Object { $_.Setting -eq 'Push Enabled' }).Value | Should -Be 1
+        ($client | Where-Object { $_.Setting -eq 'Push Account Password' }).Value1 | Should -Be '(not shown)'
+        (($script:Detail.Listings | Where-Object { $_.Key -eq 'client-component-settings' }).Data | ConvertTo-Json -Depth 4) | Should -Not -Match 'hunter2'
+    }
+    It 'asks the site for only three fields of the app registrations, so that no secret is read' {
+        Should -Invoke -ModuleName SccmToolkit Get-SctCimData -ParameterFilter { $Query -eq 'SELECT ID, IsClientApp, SecretKeyExpiry FROM SMS_AAD_Application_Ex' }
+        Should -Invoke -ModuleName SccmToolkit Get-SctCimData -ParameterFilter { $Query -match 'FROM SMS_AAD_Application_Ex' -and $Query -match '\*' } -Times 0
     }
 }

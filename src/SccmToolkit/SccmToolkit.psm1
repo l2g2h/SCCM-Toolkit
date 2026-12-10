@@ -4407,6 +4407,9 @@ $script:SctInventoryTable = @(
     @{ Key = 'configuration-policies'; Group = 'Rebuild'; Title = 'Configuration policies'; Query = 'SELECT * FROM SMS_ConfigurationPolicy'; Sort = 'LocalizedDisplayName'
         Why = 'Settings policies made in the console (for example co-management, Windows Hello, BitLocker, firewall). Each needs its Intune counterpart.'
         Fields = @('LocalizedDisplayName', 'Policy', 'LocalizedDescription', 'Description', 'IsAssigned', 'Deployed', 'DateLastModified', 'Last changed') }
+    @{ Key = 'configuration-items'; Group = 'Rebuild'; Title = 'Configuration items'; Query = 'SELECT * FROM SMS_ConfigurationItemLatest WHERE CIType_ID IN (3, 4, 5)'; Sort = 'LocalizedDisplayName'
+        Why = 'The settings and scripts that baselines evaluate; each needs a compliance setting, a settings catalog entry or a Remediation.'
+        Fields = @('LocalizedDisplayName', 'Configuration item', 'CIType_ID', 'Kind (number)', 'CIVersion', 'Version', 'IsEnabled', 'Enabled', 'InUse', 'In use', 'DateLastModified', 'Last changed', 'LastModifiedBy', 'Changed by') }
     @{ Key = 'antimalware'; Group = 'Rebuild'; Title = 'Antimalware policies'; Query = 'SELECT * FROM SMS_AntimalwareSettings'; Sort = 'Priority'
         Why = 'Each becomes a Microsoft Defender Antivirus policy in Intune endpoint security.'
         Fields = @('Name', 'Policy', 'Description', 'Description', 'Priority', 'Priority', 'AssignmentCount', 'Deployments') }
@@ -4435,13 +4438,16 @@ $script:SctInventoryTable = @(
     @{ Key = 'client-settings'; Group = 'Assign'; Title = 'Client settings'; Query = 'SELECT * FROM SMS_ClientSettings'; Sort = 'Priority'
         Why = 'Custom client settings show what the organisation changed from the defaults. Their values are in the next listing.'
         Fields = @('Name', 'Client settings', 'Description', 'Description', 'Type', 'Type (0 default, 1 device, 2 user)', 'Priority', 'Priority', 'Enabled', 'Enabled', 'AssignmentCount', 'Deployments') }
-    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (custom client settings)'; Special = 'ClientSettingValues'
-        Why = 'Every value set in a custom client settings object: what to carry into Intune policy. The default client settings are not listed.'
+    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (default and custom)'; Special = 'ClientSettingValues'
+        Why = 'Every value of the default client settings and of each custom client settings object: what to carry into Intune policy.'
         Fields = @('ClientSettings', 'Client settings', 'Agent', 'Area', 'Setting', 'Setting', 'Value', 'Value') }
     # --- Windows updates
     @{ Key = 'update-sync'; Group = 'Updates'; Title = 'Software update point synchronization'; Query = 'SELECT * FROM SMS_SUPSyncStatus'; Sort = 'WSUSServerName'
         Why = 'Whether the site still synchronizes updates, and when it last did.'
         Fields = @('WSUSServerName', 'Server', 'SiteCode', 'Site', 'LastSyncState', 'Last state', 'LastSyncErrorCode', 'Last error', 'LastSuccessfulSyncTime', 'Last success') }
+    @{ Key = 'update-point-settings'; Group = 'Updates'; Title = 'Software update point settings'; Special = 'UpdatePointSettings'
+        Why = 'How the software update point is configured (synchronization source and schedule, supersedence, languages, WSUS clean-up), as the site stores it.'
+        Fields = @('Item', 'Component', 'SiteCode', 'Site', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
     @{ Key = 'update-categories'; Group = 'Updates'; Title = 'Products and classifications synchronized'; Query = 'SELECT * FROM SMS_UpdateCategoryInstance WHERE IsSubscribed = 1'; Sort = 'LocalizedCategoryInstanceName'
         Why = 'What the site patches today: the scope to cover with update rings, feature and driver policies or Windows Autopatch.'
         Fields = @('LocalizedCategoryInstanceName', 'Name', 'CategoryTypeName', 'Kind') }
@@ -4461,9 +4467,30 @@ $script:SctInventoryTable = @(
     @{ Key = 'sites'; Group = 'Site'; Title = 'Sites'; Query = 'SELECT * FROM SMS_Site'; Sort = 'SiteCode'
         Why = 'The hierarchy to retire, in order: secondary sites, then primaries, then a central administration site.'
         Fields = @('SiteCode', 'Site', 'SiteName', 'Name', 'Type', 'Type (1 secondary, 2 primary, 4 central)', 'ReportingSiteCode', 'Reports to', 'Version', 'Version', 'BuildNumber', 'Build', 'ServerName', 'Server', 'InstallDir', 'Installed in') }
+    @{ Key = 'site-definition'; Group = 'Site'; Title = 'Site settings'; Special = 'SiteDefinition'
+        Why = 'The settings of the site itself, as the site stores them (communication, signing, wake-up, alerts and more).'
+        Fields = @('Item', 'Site', 'SiteCode', 'Site code', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
+    @{ Key = 'site-features'; Group = 'Site'; Title = 'Site features'; Query = 'SELECT * FROM SMS_CM_UpdateFeatures'; Sort = 'Name'
+        Why = 'Optional and pre-release features and whether each is switched on.'
+        Fields = @('Name', 'Feature', 'Status', 'Status (number)', 'FeatureType', 'Type (number)', 'Exposed', 'Shown') }
+    @{ Key = 'cloud-services'; Group = 'Site'; Title = 'Cloud services'; Query = 'SELECT * FROM SMS_Azure_CloudService'; Sort = 'Name'
+        Why = 'The Azure services the site is connected to (cloud management, cloud attach, discovery). Each has a tenant-side registration to remove at the end.'
+        Fields = @('Name', 'Service', 'ServiceType', 'Type (number)', 'Description', 'Description', 'TenantID', 'Tenant') }
+    @{ Key = 'cloud-tenants'; Group = 'Site'; Title = 'Microsoft Entra tenants known to the site'; Query = 'SELECT ID, Name, TenantID FROM SMS_AAD_Tenant_Ex'; Sort = 'Name'
+        Why = 'Which tenant the site is attached to.'
+        Fields = @('Name', 'Tenant name', 'TenantID', 'Tenant ID') }
+    @{ Key = 'cloud-apps'; Group = 'Site'; Title = 'Microsoft Entra app registrations used by the site'; Query = 'SELECT ID, IsClientApp, SecretKeyExpiry FROM SMS_AAD_Application_Ex'; Sort = 'SecretKeyExpiry'
+        Why = 'The app registrations behind cloud attach and the cloud management gateway, and when each secret expires. Only these three fields are read; no secret is.'
+        Fields = @('ID', 'ID', 'IsClientApp', 'Client app', 'SecretKeyExpiry', 'Secret expires') }
     @{ Key = 'site-system-roles'; Group = 'Site'; Title = 'Site system roles'; Query = 'SELECT * FROM SMS_SystemResourceList'; Sort = 'ServerName'
         Why = 'Every role on every server: the list to remove one by one at decommission.'
         Fields = @('ServerName', 'Server', 'RoleName', 'Role', 'SiteCode', 'Site') }
+    @{ Key = 'site-system-role-settings'; Group = 'Site'; Title = 'Site system role settings'; Special = 'RoleSettings'
+        Why = 'Every setting of every role on every server (management points, distribution points, software update points and the rest), as the site stores them.'
+        Fields = @('Item', 'Role and server', 'SiteCode', 'Site', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
+    @{ Key = 'client-component-settings'; Group = 'Site'; Title = 'Site-wide client settings (client push and client components)'; Special = 'ClientConfig'
+        Why = 'Client push installation and the other site-wide client components, as the site stores them: what to switch off as devices move.'
+        Fields = @('Item', 'Component', 'SiteCode', 'Site', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
     @{ Key = 'distribution-points'; Group = 'Site'; Title = 'Distribution points'; Query = 'SELECT * FROM SMS_DistributionPointInfo'; Sort = 'ServerName'
         Why = 'Content servers and what each still does (PXE, pull, cloud).'
         Fields = @('ServerName', 'Server', 'SiteCode', 'Site', 'IsPXE', 'PXE', 'PXEPassword', 'PXE password set', 'IsPullDP', 'Pull', 'IsPeerDP', 'Client peer', 'IsMulticast', 'Multicast', 'Description', 'Description') }
@@ -4524,6 +4551,15 @@ function Get-SctInventoryDetail {
       TaskSequenceSteps   one row per group and step of every task sequence, in order
       ClientSettingValues one row per setting value of every custom client settings object
       Discovery           one row per property of every discovery method (no second read: one query)
+      UpdatePointSettings one row per property of the software update point components (WSUS configuration
+                          and synchronization: products are in another listing)
+      ClientConfig        one row per property of the site-wide client components, client push among them
+      RoleSettings        one row per property of every site system role on every server
+      SiteDefinition      one row per property of the site definition
+
+    The last four are, like Discovery, the property lists the site keeps in its site control data (classes
+    SMS_SCI_Component, SMS_SCI_ClientConfig, SMS_SCI_SysResUse, SMS_SCI_SiteDefinition): one query each, every
+    property as the site stores it, not interpreted. ClientSettingValues also reads the default client settings.
 
     One extra read per collection, task sequence or client settings object (Get-SctFullObject). An object that
     cannot be read in full gives one row that says so, and the others go on.
@@ -4534,7 +4570,7 @@ function Get-SctInventoryDetail {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true)][ValidateSet('CollectionRules', 'MaintenanceWindows', 'TaskSequenceSteps', 'ClientSettingValues', 'Discovery')][string] $Kind,
+        [Parameter(Mandatory = $true)][ValidateSet('CollectionRules', 'MaintenanceWindows', 'TaskSequenceSteps', 'ClientSettingValues', 'Discovery', 'UpdatePointSettings', 'ClientConfig', 'RoleSettings', 'SiteDefinition')][string] $Kind,
         [string] $SiteCode, [string] $SiteServer = 'localhost', $CimSession
     )
     $read = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
@@ -4615,8 +4651,16 @@ function Get-SctInventoryDetail {
             }
         }
         'ClientSettingValues' {
-            foreach ($settings in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettings' | Sort-Object Priority)) {
-                try { $agents = @((Get-SctFullObject -Object $settings).AgentConfigurations) }
+            # The default client settings are an object of their own; a site that does not offer the class
+            # gives one row that says so.
+            $allSettings = New-Object System.Collections.Generic.List[object]
+            try { foreach ($default in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettingsDefault')) { if ($null -ne $default) { $allSettings.Add([pscustomobject]@{ Name = 'Default Client Settings'; Priority = 10001; Source = $default }) } } }
+            catch { [pscustomobject]@{ ClientSettings = 'Default Client Settings'; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message } }
+            foreach ($custom in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettings' | Sort-Object Priority)) { if ($null -ne $custom) { $allSettings.Add([pscustomobject]@{ Name = $custom.Name; Priority = $custom.Priority; Source = $custom }) } }
+            foreach ($wrapped in $allSettings) {
+                $settings = [pscustomobject]@{ Name = $wrapped.Name }
+                $source = $wrapped.Source
+                try { $agents = @((Get-SctFullObject -Object $source).AgentConfigurations) }
                 catch { [pscustomobject]@{ ClientSettings = $settings.Name; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message }; continue }
                 foreach ($agent in $agents) {
                     if ($null -eq $agent) { continue }
@@ -4629,7 +4673,9 @@ function Get-SctInventoryDetail {
                         if ($name -in @('AgentID', 'RuleClass')) { continue }
                         $setting = $agent.$name
                         if ($null -eq $setting) { continue }
-                        [pscustomobject]@{ ClientSettings = $settings.Name; Agent = ($agentName -replace '^SMS_', ''); Setting = $name; Value = (ConvertTo-SctInventoryValue -Value $setting) }
+                        $shown = ConvertTo-SctInventoryValue -Value $setting
+                        if ($name -match 'password|secret|credential') { $shown = '(not shown)' }
+                        [pscustomobject]@{ ClientSettings = $settings.Name; Agent = ($agentName -replace '^SMS_', ''); Setting = $name; Value = $shown }
                     }
                 }
             }
@@ -4644,6 +4690,39 @@ function Get-SctInventoryDetail {
                 foreach ($list in @(& $value $component 'PropLists')) {
                     if ($null -eq $list) { continue }
                     [pscustomobject]@{ Method = $component.ComponentName; SiteCode = $component.SiteCode; Setting = [string](& $value $list 'PropertyListName'); Value = $null; Value1 = (@(& $value $list 'Values') -join '; '); Value2 = '' }
+                }
+            }
+        }
+        { $_ -in @('UpdatePointSettings', 'ClientConfig', 'RoleSettings', 'SiteDefinition') } {
+            # The same shape for all four: Item (what the properties belong to), then one row per property.
+            # A property whose name suggests a secret is listed without its values.
+            $items = @()
+            if ($Kind -eq 'UpdatePointSettings') { $items = @(Get-SctCimData @read -Query 'SELECT SiteCode, ComponentName, Props, PropLists FROM SMS_SCI_Component' | Where-Object { [string]$_.ComponentName -match 'WSUS' } | Sort-Object ComponentName) }
+            elseif ($Kind -eq 'ClientConfig') { $items = @(Get-SctCimData @read -Query 'SELECT * FROM SMS_SCI_ClientConfig') }
+            elseif ($Kind -eq 'RoleSettings') { $items = @(Get-SctCimData @read -Query 'SELECT * FROM SMS_SCI_SysResUse') }
+            else { $items = @(Get-SctCimData @read -Query 'SELECT * FROM SMS_SCI_SiteDefinition') }
+            foreach ($item in $items) {
+                if ($null -eq $item) { continue }
+                $label = ''
+                if ($Kind -eq 'RoleSettings') {
+                    $server = [string](& $value $item 'NetworkOSPath')
+                    $label = ("$(& $value $item 'RoleName') on $($server.TrimStart('\\'))").Trim()
+                }
+                else { foreach ($name in @('ComponentName', 'ClientComponentName', 'ItemName', 'SiteName', 'SiteCode')) { $label = [string](& $value $item $name); if ($label) { break } } }
+                foreach ($prop in @(& $value $item 'Props')) {
+                    if ($null -eq $prop) { continue }
+                    $setting = [string](& $value $prop 'PropertyName')
+                    $secret = ($setting -match 'password|secret|\bkey\b|credential')
+                    [pscustomobject]@{
+                        Item = $label; SiteCode = [string](& $value $item 'SiteCode'); Setting = $setting
+                        Value = $(if ($secret) { $null } else { & $value $prop 'Value' })
+                        Value1 = $(if ($secret) { '(not shown)' } else { [string](& $value $prop 'Value1') })
+                        Value2 = $(if ($secret) { '' } else { [string](& $value $prop 'Value2') })
+                    }
+                }
+                foreach ($list in @(& $value $item 'PropLists')) {
+                    if ($null -eq $list) { continue }
+                    [pscustomobject]@{ Item = $label; SiteCode = [string](& $value $item 'SiteCode'); Setting = [string](& $value $list 'PropertyListName'); Value = $null; Value1 = (@(& $value $list 'Values') -join '; '); Value2 = '' }
                 }
             }
         }
@@ -4687,12 +4766,17 @@ function Get-SctSiteInventory {
     (why it matters for a migration), Status (Read, Empty or NotRead), Note, Columns (heading and property of the
     fields shown on the page), Rows (those fields) and Data (every property the site returned, for the data file).
 
+    SECRETS: a property whose name contains password, secret, credential or privatekey is never kept, on the page
+    or in the data file; only "(set, not shown)" or "(not set)" is. The app registrations listing asks the site
+    for three named fields only.
+
     WHEN A READ FAILS the listing has Status NotRead and the reason in Note; the others still run. A field whose
     property the site does not have stays empty and is named in Note, so a wrong property name is visible, not hidden.
 
     NOT VERIFIED: no listing has been read on a live site by this toolkit yet (docs/07, item 15).
-    NOT LISTED YET: the default client settings, the content of configuration items and of endpoint protection
-    policies other than their names.
+    NOT LISTED: the content of configuration items and of configuration and endpoint protection policies beyond
+    their names; the hardware and operating system of each site server (not held by the SMS Provider); the
+    passwords of accounts (never read).
     .PARAMETER SiteCode
     Three-character site code. Found automatically when left out.
     .PARAMETER SiteServer
@@ -4740,7 +4824,7 @@ function Get-SctSiteInventory {
         try {
             if ($entry.ContainsKey('Special') -and $entry.Special -ne 'Applications') {
                 # Listings that fetch each object in full (one extra read per object), or build their own rows.
-                if ($SkipObjectDetail -and $entry.Special -ne 'Discovery') { continue }
+                if ($SkipObjectDetail -and $entry.Special -in @('CollectionRules', 'MaintenanceWindows', 'TaskSequenceSteps', 'ClientSettingValues')) { continue }
                 $objects = @(Get-SctInventoryDetail -Kind $entry.Special -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession)
             }
             elseif ($entry.ContainsKey('Special') -and $entry.Special -eq 'Applications') {
@@ -4766,7 +4850,14 @@ function Get-SctSiteInventory {
             $names = @()
             if ($null -ne $object.PSObject.Properties['CimInstanceProperties']) { $names = @($object.CimInstanceProperties | ForEach-Object { $_.Name }) }
             else { $names = @($object.PSObject.Properties | Where-Object { $_.MemberType -in @('NoteProperty', 'Property') } | ForEach-Object { $_.Name }) }
-            foreach ($name in $names) { $all[$name] = ConvertTo-SctInventoryValue -Value $object.$name }
+            foreach ($name in $names) {
+                # A property whose name suggests a secret is never kept: only whether it holds anything.
+                if ($name -match 'password|secret|credential|privatekey') {
+                    $held = $object.$name
+                    $all[$name] = $(if ($null -eq $held -or "$held" -eq '') { '(not set)' } else { '(set, not shown)' })
+                }
+                else { $all[$name] = ConvertTo-SctInventoryValue -Value $object.$name }
+            }
             $data.Add([pscustomobject]$all)
             $row = [ordered]@{}
             foreach ($column in $columns) {
@@ -4891,7 +4982,7 @@ function Export-SctSiteInventory {
             [void]$b.AppendLine("<tr><td><a href=`"$($pageName[$listing.Group])`">$(& $encode $listing.GroupTitle)</a></td><td><a href=`"$($pageName[$listing.Group])#$($listing.Key)`">$(& $encode $listing.Title)</a></td><td>$($listing.Rows.Count)</td><td class=`"$($listing.Status)`">$(& $encode $word)</td><td>$(& $encode $listing.Why)</td><td><a href=`"data/$($listing.Key).csv`">csv</a> <a href=`"data/$($listing.Key).json`">json</a></td></tr>")
         }
         [void]$b.AppendLine('</tbody></table>')
-        [void]$b.AppendLine('<p class="note">Not listed yet: the default client settings, and the content of configuration items and endpoint protection policies beyond their names. None of these listings has yet been compared with the console on a live site.</p>')
+        [void]$b.AppendLine('<p class="note">Not listed: the content of configuration items and of configuration and endpoint protection policies beyond their names, and the hardware of the site servers. None of these listings has yet been compared with the console on a live site.</p>')
         [void]$b.AppendLine("<p class=`"note`">$stamp</p></body></html>")
         $index = Join-Path $folder 'index.html'
         [System.IO.File]::WriteAllText($index, $b.ToString(), $utf8)
