@@ -4903,7 +4903,8 @@ function Export-SctWorkbook {
     )
     Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
-    $invalid = New-Object System.Text.RegularExpressions.Regex('[^\u0009\u000A\u000D -퟿-�]')
+    # Characters XML allows; built from numbers so this file stays plain ASCII.
+    $invalid = New-Object System.Text.RegularExpressions.Regex(('[^{0}{1}{2}{3}-{4}{5}-{6}]' -f [char]9, [char]10, [char]13, [char]32, [char]0xD7FF, [char]0xE000, [char]0xFFFD))
     $text = {
         param($value)
         $plain = (@($value) | ForEach-Object { "$_" }) -join '; '
