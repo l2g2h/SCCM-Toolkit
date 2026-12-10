@@ -114,7 +114,7 @@ Describe 'The listings that fetch each object in full' {
         $script:Rows = { param($key) @(($script:Detail.Listings | Where-Object { $_.Key -eq $key }).Rows) }
     }
     It 'lists every membership rule by kind, says when a collection has none, and reports one that cannot be read without stopping' {
-        $rules = & $script:Rows 'collection-rules'
+        $rules = @(& $script:Rows 'collection-rules')
         @($rules | Where-Object { $_.Collection -eq 'All laptops' } | ForEach-Object { $_.RuleType }) | Should -Be @('Query', 'Direct member', 'Include collection', 'Exclude collection')
         ($rules | Where-Object { $_.RuleType -eq 'Query' }).Definition | Should -Match 'IsLaptop = 1'
         ($rules | Where-Object { $_.RuleType -eq 'Exclude collection' }).Definition | Should -Be 'CON00003'
@@ -122,25 +122,25 @@ Describe 'The listings that fetch each object in full' {
         ($rules | Where-Object { $_.Collection -eq 'Broken' }).Definition | Should -Match 'Access denied'
     }
     It 'lists maintenance windows with their length and recurrence' {
-        $windows = & $script:Rows 'maintenance-windows'
+        $windows = @(& $script:Rows 'maintenance-windows')
         $windows.Count | Should -Be 1
         $windows[0].Name | Should -Be 'Sunday night'
         $windows[0].DurationMinutes | Should -Be 240
     }
     It 'lists task sequence groups and steps in order, with the group each sits in' {
-        $steps = & $script:Rows 'task-sequence-steps'
+        $steps = @(& $script:Rows 'task-sequence-steps')
         @($steps | ForEach-Object { "$($_.Order) $($_.Kind) $($_.Name)" }) | Should -Be @('1 Group Install', '2 Step Apply OS', '3 Group Drivers', '4 Step Run', '5 Step Last')
         ($steps | Where-Object { $_.Name -eq 'Run' }).Group | Should -Be 'Install > Drivers'
         ($steps | Where-Object { $_.Name -eq 'Drivers' }).Disabled | Should -Be $true
         ($steps | Where-Object { $_.Name -eq 'Apply OS' }).Action | Should -Match 'OSDApplyOS'
     }
     It 'lists each value of a custom client settings object and leaves unset ones out' {
-        $values = & $script:Rows 'client-setting-values'
+        $values = @(& $script:Rows 'client-setting-values')
         @($values | ForEach-Object { $_.Setting }) | Should -Be @('Enabled', 'ScanSchedule')
         $values[0].Agent | Should -Be 'SoftwareUpdatesClientConfig'
     }
     It 'lists the settings of discovery methods only' {
-        $settings = & $script:Rows 'discovery-settings'
+        $settings = @(& $script:Rows 'discovery-settings')
         @($settings | ForEach-Object { $_.Method } | Sort-Object -Unique) | Should -Be @('SMS_AD_SYSTEM_DISCOVERY_AGENT')
         ($settings | Where-Object { $_.Setting -eq 'AD Containers' }).Value1 | Should -Match '^LDAP://OU=PCs'
     }
