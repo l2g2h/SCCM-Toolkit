@@ -31,6 +31,9 @@ $script:SctDeviceDefault = [ordered]@{
     MaxDaysSinceRestart      = 7     # warn when Windows has not restarted for longer (classic client-health default)
     ClientLogSizeKB          = 4096  # warn when the client's log files are capped below this (classic client-health default); the repair ClientLogSize sets it
     MaxUpdateScanDays        = 30    # warn when the last successful Windows Update scan is older (classic client-health default)
+    RequiredUpdate           = @()   # KB numbers every device must list as installed, e.g. @('KB5005565'). Empty = judge nothing.
+    RequiredUpdatePath       = ''    # ONE folder with the .msu files the repair RequiredUpdate may install, e.g. '\\server\share\Updates'. Empty = the repair refuses.
+    MinimumWindowsBuild      = @()   # lowest build per Windows version, as winver shows it, e.g. @('26100.2314', '22631.4460'). Empty = report the build, judge nothing.
     ClientDatabaseLogDays    = 7     # warn when the client's database error log was written within this many days (classic client-health default)
     RestartMessageText       = 'Your IT team asks you to restart this PC today. Please save your work, then choose Start > Power > Restart.'
                                      # what RestartMessage shows the signed-in user, and what RestartCountdown shows with its countdown
@@ -80,6 +83,9 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.023'; Command = 'Test-SctDeviceUpdateScanAge';      Area = 'Client health'; Priority = 'Medium' }
     # 024: from the classic client-health list; build chosen by the maintainer 2026-12-10. Priority proposed, not yet accepted.
     [pscustomobject]@{ Id = 'SCT.DEV.024'; Command = 'Test-SctDeviceClientDatabase';     Area = 'Client health'; Priority = 'Medium' }
+    # 025 and 026: maintainer's choice 2026-12-10 ("both: KB list and minimum build"). Priorities proposed, not yet accepted.
+    [pscustomobject]@{ Id = 'SCT.DEV.025'; Command = 'Test-SctDeviceRequiredUpdate';     Area = 'Client health'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.026'; Command = 'Test-SctDeviceWindowsBuild';       Area = 'Client health'; Priority = 'Medium' }
 )
 
 # What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
@@ -106,6 +112,7 @@ $script:SctDeviceRepairTable = @(
     [pscustomobject]@{ Name = 'UpdateScanPolicyFile';          Kind = 'Repair'; CheckId = 'SCT.DEV.023'; Command = 'Repair-SctDeviceUpdateScanPolicyFile';          Does = 'On a domain-joined device only: keeps a copy of the local Group Policy file (registry.pol), deletes it and runs gpupdate /force.' }
     [pscustomobject]@{ Name = 'UpdateScanPolicyFileAnyDevice'; Kind = 'Repair'; CheckId = 'SCT.DEV.023'; Command = 'Repair-SctDeviceUpdateScanPolicyFileAnyDevice'; Does = 'As the classic client-health tool: deletes the local Group Policy file (registry.pol) on any device, keeps no copy, and runs gpupdate /force.' }
     [pscustomobject]@{ Name = 'ClientDatabase';    Kind = 'Repair'; CheckId = 'SCT.DEV.024'; Command = 'Repair-SctDeviceClientDatabase';    Does = 'Stops the client, deletes its local database files (*.sdf) and the database error log, and reinstalls the client with ccmsetup.exe. Refuses before deleting anything when ccmsetup.exe cannot be found.' }
+    [pscustomobject]@{ Name = 'RequiredUpdate';    Kind = 'Repair'; CheckId = 'SCT.DEV.025'; Command = 'Install-SctDeviceRequiredUpdate';   Does = 'Installs the required updates Windows does not list, from the .msu files in the one folder RequiredUpdatePath, with wusa.exe /quiet /norestart. Never restarts.' }
     [pscustomobject]@{ Name = 'RefreshComplianceState'; Kind = 'Change'; CheckId = 'SCT.DEV.002'; Command = 'Update-SctDeviceComplianceState'; Does = 'Asks the client to send its full software update compliance state to the site again.' }
     # Kind 'Change': removes something for good, or acts on the user's session. Same rule (must be named), but the step itself decides whether it
     # applies, because "the client is installed" is a fact, not a fault.
@@ -310,7 +317,7 @@ function Get-SctDeviceDnsAddress {
 function Start-SctDeviceProcess {
     <#
     .SYNOPSIS
-    Starts a program, waits for it to end and returns its exit code. Used by RemoveClient only.
+    Starts a program, waits for it to end and returns its exit code. Used by repairs and changes only.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string] $FilePath, [string[]] $ArgumentList)
@@ -1174,6 +1181,103 @@ function Test-SctDeviceClientDatabase {
     New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "The client's database error log was last written $written day(s) ago (it counts within $days days, for a file older than that)."
 }
 
+function Get-SctDeviceRequiredUpdateState {
+    <#
+    .SYNOPSIS
+    Compares the KB numbers in the setting RequiredUpdate with the updates Windows lists as installed. Internal.
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $wanted = @($Setting['RequiredUpdate'] | Where-Object { "$_" -match '\d' } | ForEach-Object { 'KB' + ("$_" -replace '[^\d]', '') } | Select-Object -Unique)
+    $installed = @()
+    if ($wanted.Count -gt 0) { $installed = @(Get-SctDeviceCim -Namespace 'root\cimv2' -ClassName 'Win32_QuickFixEngineering' | ForEach-Object { "$($_.HotFixID)".ToUpperInvariant() }) }
+    [pscustomobject]@{ Wanted = $wanted; Missing = @($wanted | Where-Object { $installed -notcontains $_ }); InstalledCount = $installed.Count }
+}
+
+function Test-SctDeviceRequiredUpdate {
+    <#
+    .SYNOPSIS
+    SCT.DEV.025. Does Windows list every update you named as required?
+    .DESCRIPTION
+    READS: the setting RequiredUpdate (KB numbers); WMI root\cimv2, class Win32_QuickFixEngineering, property
+    HotFixID (the same list Get-HotFix shows).
+    DECIDES: Info when RequiredUpdate is empty (nothing to judge). Warning when one or more of the named updates
+    is not in the list, with their numbers. Pass when all are listed.
+    WHY: some steps of a move need one particular update on every device first. This proves it per device.
+    .NOTES
+    A WARNING HERE CAN BE A FALSE ALARM: Windows lists only some kinds of update, and once a newer cumulative
+    update replaces an older one the older number can disappear from the list. For "is this device patched to
+    at least a certain level" use check SCT.DEV.026 (minimum Windows build), which has no such weakness. Use this
+    check for one-off prerequisites that keep their own number.
+    Repair: RequiredUpdate (only when named). The classic client-health tool keeps a share folder per Windows
+    version; that is not built (its version list ends at Windows 10 1809). Chosen by the maintainer 2026-12-10.
+    Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/windows/win32/cimwin32prov/win32-quickfixengineering
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.025'; $name = 'The updates named as required are installed'
+    $src = 'https://learn.microsoft.com/windows/win32/cimwin32prov/win32-quickfixengineering'
+    $state = Get-SctDeviceRequiredUpdateState -Setting $Setting
+    if ($state.Wanted.Count -eq 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Summary 'No update is named as required (setting RequiredUpdate is empty); nothing to judge.'
+    }
+    $data = [pscustomobject]@{ Required = $state.Wanted; Missing = $state.Missing }
+    if ($state.Missing.Count -gt 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Windows does not list $($state.Missing.Count) of the $($state.Wanted.Count) required update(s): $($state.Missing -join ', '). A newer cumulative update may have replaced one; check before installing."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "Windows lists all $($state.Wanted.Count) required update(s): $($state.Wanted -join ', ')."
+}
+
+function Test-SctDeviceWindowsBuild {
+    <#
+    .SYNOPSIS
+    SCT.DEV.026. Is Windows at or above the build you set as the minimum?
+    .DESCRIPTION
+    READS: registry HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion, values CurrentBuildNumber and UBR (the
+    two parts of the build shown by winver, for example 26100 and 2314); the setting MinimumWindowsBuild, a list
+    such as @('26100.2314', '22631.4460', '19045.5131'): one entry per Windows version you have.
+    DECIDES: Info when the list is empty, or when it has no entry for this device's Windows version (the build
+    is reported, nothing is judged). Warning when the second part is below the entry for this version. Pass when
+    at or above. Investigate when a minimum is set and the build cannot be read.
+    WHY: Windows updates are cumulative, so "at least this build" answers "is this device patched to the level
+    we need" without the false alarms of looking for single KB numbers (check SCT.DEV.025).
+    .NOTES
+    Report only: bringing a device up to date is the job of Intune update rings or the site. Which build belongs
+    to which monthly update is on Microsoft's release information page (link below). Chosen by the maintainer
+    2026-12-10. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/windows/release-health/windows11-release-information
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.026'; $name = 'Windows is at or above the minimum build'
+    $src = 'https://learn.microsoft.com/windows/release-health/windows11-release-information'
+    $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $build = "$(Get-SctDeviceRegistryValue -Path $key -Name 'CurrentBuildNumber')"
+    $revision = Get-SctDeviceRegistryValue -Path $key -Name 'UBR'
+    $shown = '(not read)'
+    if ($build -and $null -ne $revision) { $shown = "$build.$revision" }
+    $minimums = @($Setting['MinimumWindowsBuild'] | Where-Object { "$_" -match '^\s*\d+\.\d+\s*$' } | ForEach-Object { "$_".Trim() })
+    if ($minimums.Count -eq 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data ([pscustomobject]@{ Build = $shown }) -Summary "Windows build $shown. No minimum is set (setting MinimumWindowsBuild is empty); nothing to judge."
+    }
+    if (-not $build -or $null -eq $revision) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Summary 'Could not run: Windows did not give its build number in the registry.'
+    }
+    $mine = @($minimums | Where-Object { ($_ -split '\.')[0] -eq $build })
+    if ($mine.Count -eq 0) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Info -Source $src -Data ([pscustomobject]@{ Build = $shown; Minimums = $minimums }) -Summary "Windows build $shown. MinimumWindowsBuild has no entry for version $build; nothing to judge."
+    }
+    $least = [int](($mine[0] -split '\.')[1])
+    $data = [pscustomobject]@{ Build = $shown; Minimum = $mine[0] }
+    if ([int]$revision -lt $least) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "Windows build $shown is below the minimum $($mine[0])."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "Windows build $shown is at or above the minimum $($mine[0])."
+}
+
 function Test-SctDeviceCertificate {
     <#
     .SYNOPSIS
@@ -1748,6 +1852,56 @@ function Start-SctDeviceRestartCountdown {
         if ($out.Trim()) { throw "shutdown.exe answered: $($out.Trim())" }
         "Windows will restart by itself in $minutes minutes (because $reason). An administrator can stop it with: shutdown /a"
     }
+}
+
+function Install-SctDeviceRequiredUpdate {
+    <#
+    .SYNOPSIS
+    Repair RequiredUpdate: installs the required updates Windows does not list, from one folder you set.
+    .DESCRIPTION
+    Belongs to check SCT.DEV.025. NEEDS the setting RequiredUpdatePath: ONE folder (a share or a local folder)
+    holding the .msu files. There are no folders per Windows version; put in the files for the versions you have.
+    DOES, for each update the check found missing: looks in that folder (not in subfolders) for .msu files whose
+    name contains the KB number, and runs each with Windows' own wusa.exe /quiet /norestart. Windows itself
+    refuses a file that is not meant for this version or is already installed; that is reported, not an error.
+    NEVER restarts. A restart some updates need is reported; check SCT.DEV.009 shows it on the next run.
+    .NOTES
+    Refuses when RequiredUpdatePath is empty or cannot be reached. An update with no file in the folder is named
+    in the answer and left alone. Runs as the account the script runs as: that account must be able to read the
+    folder (a computer account for a run as SYSTEM). Not yet run on a real device; the meaning of wusa.exe's exit
+    codes is taken from Microsoft's documentation and general experience.
+    .LINK
+    https://learn.microsoft.com/troubleshoot/windows-client/installing-updates-features-roles/description-of-the-windows-update-standalone-installer-in-windows
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $state = Get-SctDeviceRequiredUpdateState -Setting $Setting
+    if ($state.Missing.Count -eq 0) { return 'Windows lists every required update; nothing to install.' }
+    $folder = "$($Setting['RequiredUpdatePath'])"
+    if (-not $folder) { throw 'RequiredUpdatePath is not set at the top of the script; there is no folder to install from.' }
+    if (-not (Test-SctDevicePath -Path $folder)) { throw "The folder $folder (RequiredUpdatePath) cannot be reached from this device." }
+    $tool = Get-SctDeviceSystemTool -Name 'wusa.exe'
+    if (-not $tool) { throw 'wusa.exe was not found on this device.' }
+    $all = @(Get-SctDeviceFileList -Path $folder -Filter '*.msu')
+    $answers = New-Object System.Collections.Generic.List[string]
+    foreach ($kb in $state.Missing) {
+        $number = $kb -replace '[^\d]', ''
+        $matching = @($all | Where-Object { $_ -match "(?i)kb$number(?!\d)" })
+        if ($matching.Count -eq 0) { $answers.Add("${kb}: no .msu file in the folder"); continue }
+        foreach ($file in $matching) {
+            $leaf = $file.Substring($file.LastIndexOf('\') + 1)
+            if ($PSCmdlet.ShouldProcess($leaf, 'Install with wusa.exe /quiet /norestart')) {
+                $code = Start-SctDeviceProcess -FilePath $tool -ArgumentList @("`"$file`"", '/quiet', '/norestart')
+                $meaning = "exit code $code"
+                if ($code -eq 0) { $meaning = 'installed' }
+                elseif ($code -eq 3010) { $meaning = 'installed, restart needed' }
+                elseif ($code -eq 2359302) { $meaning = 'already installed' }
+                elseif ($code -eq -2145124329) { $meaning = 'not meant for this Windows version' }
+                $answers.Add("${kb} ($leaf): $meaning")
+            }
+        }
+    }
+    if ($answers.Count -gt 0) { $answers.ToArray() -join '; ' }
 }
 
 function Update-SctDeviceComplianceState {

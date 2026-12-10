@@ -70,9 +70,9 @@ Describe 'SccmToolkit.Device' {
         Remove-Item -Path Function:\Set-SctDevTestSetting -ErrorAction SilentlyContinue
     }
 
-    It 'lists 24 checks, 10 repairs and 8 changes, each tied to a listed check' {
-        @(Get-SctDeviceCheck).Count | Should -Be 24
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 10
+    It 'lists 26 checks, 11 repairs and 8 changes, each tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 26
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 11
         @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 8
         @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
         (Test-SctDeviceClientService).Priority | Should -Be 'High'
@@ -81,7 +81,7 @@ Describe 'SccmToolkit.Device' {
     }
     It 'reports nothing broken on a healthy device' {
         $rows = @(Invoke-SctDeviceCheck -NoSave)
-        $rows.Count | Should -Be 24
+        $rows.Count | Should -Be 26
         @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
     }
     It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
@@ -474,6 +474,46 @@ Describe 'SccmToolkit.Device' {
         Set-SctDevTestSetting @{ RestartCountdownMinutes = 120 }
         $null = @(Invoke-SctDeviceCheck -NoSave -Repair RestartCountdown -Force -Confirm:$false)
         @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'judges required updates only when some are named, and names the missing ones' {
+        (Test-SctDeviceRequiredUpdate).Status | Should -Be 'Info'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { if ($ClassName -eq 'Win32_QuickFixEngineering') { return [pscustomobject]@{ HotFixID = 'KB5005565' }, [pscustomobject]@{ HotFixID = 'kb5011111' } } }
+        Set-SctDevTestSetting @{ RequiredUpdate = @('KB5005565', '5011111') }
+        (Test-SctDeviceRequiredUpdate).Status | Should -Be 'Pass'
+        Set-SctDevTestSetting @{ RequiredUpdate = @('KB5005565', 'KB5022222') }
+        $r = Test-SctDeviceRequiredUpdate
+        $r.Status | Should -Be 'Warning'
+        $r.Summary | Should -Match '1 of the 2 required update\(s\): KB5022222\. A newer cumulative update may have replaced one'
+    }
+    It 'installs a missing required update only when named, only its own file, and never restarts' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { if ($ClassName -eq 'Win32_QuickFixEngineering') { return [pscustomobject]@{ HotFixID = 'KB5005565' } } }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileList { '\\fs01\Updates\windows11.0-kb5022222-x64.msu', '\\fs01\Updates\windows11.0-kb50222229-x64.msu', '\\fs01\Updates\windows11.0-kb5005565-x64.msu' }
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $Path -like '\\fs01*' }
+        Set-SctDevTestSetting @{ RequiredUpdate = @('KB5005565', 'KB5022222', 'KB5033333') }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RequiredUpdate -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Set-SctDevTestSetting @{ RequiredUpdate = @('KB5005565', 'KB5022222', 'KB5033333'); RequiredUpdatePath = '\\fs01\Updates' }
+        $null = @(Invoke-SctDeviceCheck -NoSave)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RequiredUpdate -WhatIf)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RequiredUpdate -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Run "\\fs01\Updates\windows11.0-kb5022222-x64.msu" /quiet /norestart'
+    }
+    It 'compares the Windows build with the minimum for its own version only' {
+        (Test-SctDeviceWindowsBuild).Status | Should -Be 'Info'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -eq 'CurrentBuildNumber') { return '26100' }; if ($Name -eq 'UBR') { return 2033 }; return $null }
+        (Test-SctDeviceWindowsBuild).Status | Should -Be 'Info'
+        Set-SctDevTestSetting @{ MinimumWindowsBuild = @('22631.4460', '26100.2314') }
+        $r = Test-SctDeviceWindowsBuild
+        $r.Status | Should -Be 'Warning'
+        $r.Summary | Should -Be 'Windows build 26100.2033 is below the minimum 26100.2314.'
+        Set-SctDevTestSetting @{ MinimumWindowsBuild = @('26100.2033') }
+        (Test-SctDeviceWindowsBuild).Status | Should -Be 'Pass'
+        Set-SctDevTestSetting @{ MinimumWindowsBuild = @('19045.5131') }
+        (Test-SctDeviceWindowsBuild).Summary | Should -Match 'no entry for version 26100'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { $null }
+        (Test-SctDeviceWindowsBuild).Status | Should -Be 'Investigate'
     }
     It 'refuses ReinstallClient together with RemoveClient' {
         { Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient, RemoveClient } | Should -Throw

@@ -81,6 +81,8 @@ management or a cutover, Medium needs cleanup or a decision, Low is a fact for p
 | SCT.DEV.022 | Client log files are large enough (Low) | Registry HKLM\SOFTWARE\Microsoft\CCM\Logging\@Global LogMaxSize, LogMaxHistory | Skipped when no client; Warning when below `ClientLogSizeKB`; Pass otherwise | ClientLogSize |
 | SCT.DEV.023 | Windows Update scanned recently (Medium) | The Windows Update agent's LastSearchSuccessDate | Warning when older than `MaxUpdateScanDays` or never; Investigate when the agent cannot be asked | UpdateScanPolicyFile, UpdateScanPolicyFileAnyDevice |
 | SCT.DEV.024 | The client reports no local database errors (Medium, proposed) | Registry CCM\Logging\@Global LogDirectory and LogLevel; the dates of `CcmSQLCE.log` (content not read) | Skipped when no client; Warning when the log was written within `ClientDatabaseLogDays`, is older than that, and the client is not in verbose logging; Pass otherwise. An indirect sign, not proof | ClientDatabase |
+| SCT.DEV.025 | The updates named as required are installed (Low, proposed) | Setting `RequiredUpdate`; WMI Win32_QuickFixEngineering HotFixID | Info when none is named; Warning with the numbers Windows does not list (can be a false alarm: a newer cumulative update may have replaced one); Pass when all are listed | RequiredUpdate |
+| SCT.DEV.026 | Windows is at or above the minimum build (Medium, proposed) | Registry `Windows NT\CurrentVersion` CurrentBuildNumber and UBR; setting `MinimumWindowsBuild`, one entry per Windows version, for example `26100.2314` | Info when no minimum is set or none for this version; Warning when below; Pass at or above | |
 
 A check that throws becomes an Investigate row; it never stops the run. Skipped means there is nothing to judge
 (the client is not installed). Each function's help has READS, DECIDES, WHY and its Microsoft Learn page.
@@ -99,6 +101,7 @@ A check that throws becomes an Investigate row; it never stops the run. Skipped 
 | UpdateScanPolicyFile | SCT.DEV.023 | On a domain-joined device only: keeps a copy of the local Group Policy file (`registry.pol`), deletes it and runs `gpupdate /force`. Refused on a device with no domain |
 | UpdateScanPolicyFileAnyDevice | SCT.DEV.023 | The classic tool's form: deletes `registry.pol` on any device, keeps no copy, runs `gpupdate /force`. On a device with no domain, locally set policies in that file are lost |
 | ClientDatabase | SCT.DEV.024 | Checks first that `ccmsetup.exe` can be found (else changes nothing), stops the client, deletes its database files (`*.sdf`) and `CcmSQLCE.log`, then reinstalls as `ReinstallClient` does. The client is silent until it has its policy again |
+| RequiredUpdate | SCT.DEV.025 | Installs the missing required updates from the `.msu` files in the ONE folder `RequiredUpdatePath` with `wusa.exe /quiet /norestart`; only files whose name carries a missing KB number; never restarts; refuses when the folder is not set or not reachable |
 | RefreshComplianceState | (a change, no check) | Asks the client to resend its software update compliance state |
 
 ## Asking for a restart (changes, each only when named)
@@ -159,8 +162,13 @@ general cure for a device that does not scan; try them with `-WhatIf` first.
 Built 2026-12-10 (maintainer's choices): the local client database check with its repair (SCT.DEV.024,
 ClientDatabase), and the restart message and countdown (above).
 
-Still not built, listed so the gap is visible: a required-updates check (the maintainer asked for a
-recommendation first), and running any of it automatically on every run.
+Required updates, also 2026-12-10 (the maintainer chose "both: KB list and minimum build"): SCT.DEV.025 looks
+for KB numbers you name and can install them from one folder; SCT.DEV.026 compares the Windows build with a
+minimum per version. Use the build check for "patched to at least this level" (cumulative updates make single KB
+numbers unreliable) and the KB list for one-off prerequisites. The classic tool's share with a folder per
+Windows version is not built: its version list ends at Windows 10 1809.
+
+Still not built, listed so the gap is visible: running any of it automatically on every run.
 
 ## Removing the client (changes, each only when named)
 

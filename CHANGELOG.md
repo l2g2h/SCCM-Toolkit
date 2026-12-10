@@ -23,8 +23,9 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - **Device module 0.5.0** (maintainer's choices, 2026-12-10): check SCT.DEV.024 (the client's local database error
   log) with the repair `ClientDatabase` (refuses before deleting anything when `ccmsetup.exe` cannot be found);
   `RestartMessage` (asks the signed-in user, never restarts); `RestartCountdown` (Windows restarts by itself; needs
-  to be named AND `RestartCountdownMinutes` set above 0 on purpose). 24 checks, 10 repairs, 8 changes. None of it
-  has run on a real device.
+  to be named AND `RestartCountdownMinutes` set above 0 on purpose); SCT.DEV.025 (KB numbers you name as required)
+  with the repair `RequiredUpdate` (installs from one folder, never restarts); SCT.DEV.026 (Windows build against a
+  minimum per version, report only). 26 checks, 11 repairs, 8 changes. None of it has run on a real device.
 - **Privacy fix in the Maester pack (0.5.5):** when the site results file is missing or unreadable, the imported
   site tests no longer write its full path into their result (a path under `C:\Users\<name>` carried a Windows
   user name into results files and reports). They show the path relative to the run folder, or the last folder

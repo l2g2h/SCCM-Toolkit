@@ -38,6 +38,8 @@
         'Test-SctDeviceClientLogSize'
         'Test-SctDeviceUpdateScanAge'
         'Test-SctDeviceClientDatabase'
+        'Test-SctDeviceRequiredUpdate'
+        'Test-SctDeviceWindowsBuild'
     )
     CmdletsToExport      = @()
     VariablesToExport    = @()
