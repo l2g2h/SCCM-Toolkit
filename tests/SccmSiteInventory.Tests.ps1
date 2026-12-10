@@ -72,7 +72,7 @@ Describe 'Export-SctSiteInventory' {
         $script:Result = Get-SctSiteInventory -SiteCode CON -SkipApplicationDetail | Export-SctSiteInventory -Path $script:Out
     }
     It 'writes the front page, a page per group, the whole inventory and two data files per listing' {
-        ($script:Result.Files -join ',') | Should -Be 'index.html,rebuild-in-intune.html,who-gets-what.html,windows-updates.html,the-site.html,site-inventory.json'
+        ($script:Result.Files -join ',') | Should -Be 'index.html,rebuild-in-intune.html,who-gets-what.html,windows-updates.html,the-site.html,site-inventory.json,site-data.xlsx'
         foreach ($file in $script:Result.Files) { Test-Path -LiteralPath (Join-Path $script:Out $file) | Should -Be $true }
         Test-Path -LiteralPath (Join-Path $script:Out 'data\packages.csv') | Should -Be $true
         Test-Path -LiteralPath (Join-Path $script:Out 'data\packages.json') | Should -Be $true
