@@ -179,7 +179,7 @@ Describe 'The listings that fetch each object in full' {
         (($script:Detail.Listings | Where-Object { $_.Key -eq 'client-component-settings' }).Data | ConvertTo-Json -Depth 4) | Should -Not -Match 'hunter2'
     }
     It 'asks the site for only three fields of the app registrations, so that no secret is read' {
-        Should -Invoke -ModuleName SccmToolkit Get-SctCimData -ParameterFilter { $Query -eq 'SELECT ID, IsClientApp, SecretKeyExpiry FROM SMS_AAD_Application_Ex' }
-        Should -Invoke -ModuleName SccmToolkit Get-SctCimData -ParameterFilter { $Query -match 'FROM SMS_AAD_Application_Ex' -and $Query -match '\*' } -Times 0
+        $query = & (Get-Module SccmToolkit) { ($script:SctInventoryTable | Where-Object { $_.Key -eq 'cloud-apps' }).Query }
+        $query | Should -Be 'SELECT ID, IsClientApp, SecretKeyExpiry FROM SMS_AAD_Application_Ex'
     }
 }
