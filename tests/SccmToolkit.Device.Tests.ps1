@@ -59,6 +59,10 @@ Describe 'SccmToolkit.Device' {
         Mock -ModuleName SccmToolkit.Device Copy-SctDeviceItem { $global:SctDevTestCalls += "Copy $Path" }
         Mock -ModuleName SccmToolkit.Device Set-SctDeviceClientLogSize { $global:SctDevTestCalls += "LogSize $Bytes" }
         Mock -ModuleName SccmToolkit.Device Get-SctDeviceLastUpdateScan { (Get-Date).ToUniversalTime().AddDays(-2) }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileTime { $null }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileList { @() }
+        Mock -ModuleName SccmToolkit.Device Stop-SctDeviceService { $global:SctDevTestCalls += "Stop $Name" }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceSystemTool { "C:\Windows\System32\$Name" }
     }
     AfterAll {
         if ($global:SctDevOriginal) { & $global:SctDevModule { foreach ($k in $global:SctDevOriginal.Keys) { $script:SctDeviceDefault[$k] = $global:SctDevOriginal[$k] } } }
@@ -66,10 +70,10 @@ Describe 'SccmToolkit.Device' {
         Remove-Item -Path Function:\Set-SctDevTestSetting -ErrorAction SilentlyContinue
     }
 
-    It 'lists 23 checks, 9 repairs and 6 changes, each tied to a listed check' {
-        @(Get-SctDeviceCheck).Count | Should -Be 23
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 9
-        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 6
+    It 'lists 24 checks, 10 repairs and 8 changes, each tied to a listed check' {
+        @(Get-SctDeviceCheck).Count | Should -Be 24
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Repair' }).Count | Should -Be 10
+        @(Get-SctDeviceRepair | Where-Object { $_.Kind -eq 'Change' }).Count | Should -Be 8
         @(Get-SctDeviceCheck | Where-Object { $_.Priority -notin @('High', 'Medium', 'Low') }).Count | Should -Be 0
         (Test-SctDeviceClientService).Priority | Should -Be 'High'
         $ids = @(Get-SctDeviceCheck | ForEach-Object { $_.Id })
@@ -77,7 +81,7 @@ Describe 'SccmToolkit.Device' {
     }
     It 'reports nothing broken on a healthy device' {
         $rows = @(Invoke-SctDeviceCheck -NoSave)
-        $rows.Count | Should -Be 23
+        $rows.Count | Should -Be 24
         @($rows | Where-Object { $_.Status -eq 'Fail' -or $_.Status -eq 'Warning' -or $_.Status -eq 'Investigate' }).Count | Should -Be 0
     }
     It 'reports the client version as a fact when no minimum is set, and warns below a minimum' {
@@ -374,6 +378,101 @@ Describe 'SccmToolkit.Device' {
         $global:SctDevTestCalls = @()
         Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $false }
         $null = @(Invoke-SctDeviceCheck -NoSave -Repair ReinstallClient -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+    }
+    It 'warns on a recent database error log outside verbose logging, and on nothing else' {
+        (Test-SctDeviceClientDatabase).Status | Should -Be 'Pass'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileTime { [pscustomobject]@{ LastWriteTime = (Get-Date).AddDays(-1); CreationTime = (Get-Date).AddDays(-40) } }
+        $r = Test-SctDeviceClientDatabase
+        $r.Status | Should -Be 'Warning'
+        $r.Summary | Should -Match 'written 1 day\(s\) ago and has existed for 40 days'
+        # A file that is itself new, or that has not been written for a long time, is not a sign.
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileTime { [pscustomobject]@{ LastWriteTime = (Get-Date).AddDays(-1); CreationTime = (Get-Date).AddDays(-2) } }
+        (Test-SctDeviceClientDatabase).Status | Should -Be 'Pass'
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileTime { [pscustomobject]@{ LastWriteTime = (Get-Date).AddDays(-30); CreationTime = (Get-Date).AddDays(-40) } }
+        (Test-SctDeviceClientDatabase).Status | Should -Be 'Pass'
+        # Verbose logging (LogLevel 0): the file is expected.
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileTime { [pscustomobject]@{ LastWriteTime = (Get-Date).AddDays(-1); CreationTime = (Get-Date).AddDays(-40) } }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue { if ($Name -eq 'LogLevel') { return 0 }; return $null }
+        $r = Test-SctDeviceClientDatabase
+        $r.Status | Should -Be 'Pass'
+        $r.Summary | Should -Match 'verbose logging'
+    }
+    It 'repairs the client database only when named: stop, delete, reinstall, in that order' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileTime { [pscustomobject]@{ LastWriteTime = (Get-Date).AddDays(-1); CreationTime = (Get-Date).AddDays(-40) } }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileList { 'C:\Windows\CCM\CcmStore.sdf', 'C:\Windows\CCM\StateMessageStore.sdf' }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceRegistryValue {
+            if ($Name -eq 'LogDirectory') { return 'C:\Windows\CCM\Logs' }
+            if ($Name -eq 'ProvisioningMode') { return 'false' }
+            if ($Name -eq 'CoManagementFlags') { return 8213 }
+            if ($Name -eq 'LogMaxSize') { return 4096000 }
+            if ($Name -eq 'LogMaxHistory') { return 2 }
+            return $null
+        }
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceService {
+            # Stopped between the stop and the reinstall, running again once ccmsetup has been started.
+            $calls = @($global:SctDevTestCalls)
+            if ($Name -eq 'CcmExec' -and ($calls -like 'Stop*').Count -gt 0 -and ($calls -like 'Run*').Count -eq 0) { return [pscustomobject]@{ Name = $Name; Status = 'Stopped'; StartType = 'Automatic' } }
+            [pscustomobject]@{ Name = $Name; Status = 'Running'; StartType = 'Automatic' }
+        }
+        $null = @(Invoke-SctDeviceCheck -NoSave)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Set-SctDevTestSetting @{ InstallTimeoutMinutes = 1; ClientInstallProperty = @('SMSSITECODE=CON') }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientDatabase -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Stop CcmExec|Delete C:\Windows\CCM\CcmStore.sdf|Delete C:\Windows\CCM\StateMessageStore.sdf|Delete C:\Windows\CCM\Logs\CcmSQLCE.log|Run SMSSITECODE=CON'
+    }
+    It 'changes nothing for ClientDatabase when ccmsetup.exe cannot be found, or with -WhatIf' {
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileTime { [pscustomobject]@{ LastWriteTime = (Get-Date).AddDays(-1); CreationTime = (Get-Date).AddDays(-40) } }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceFileList { 'C:\Windows\CCM\CcmStore.sdf' }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientDatabase -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Mock -ModuleName SccmToolkit.Device Test-SctDevicePath { $true }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair ClientDatabase -WhatIf)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        { Invoke-SctDeviceCheck -NoSave -Repair ClientDatabase, RemoveClient } | Should -Throw '*ClientDatabase cannot be named together*'
+    }
+    It 'shows the restart message only when named and only when a restart is due' {
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand {
+            if ($FilePath -like '*msg.exe') { $global:SctDevTestCalls += "Msg $($ArgumentList -join ' ')"; return }
+            if ($FilePath -eq 'winmgmt.exe') { return 'WMI repository is consistent' }
+            '   AzureAdJoined : YES', '   DomainJoined : YES', '   TenantName : Contoso'
+        }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RestartMessage -Confirm:$false)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { if ($ClassName -eq 'Win32_OperatingSystem') { return [pscustomobject]@{ LastBootUpTime = (Get-Date).AddDays(-20) } } }
+        $null = @(Invoke-SctDeviceCheck -NoSave)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Set-SctDevTestSetting @{ RestartMessageText = 'Please restart.'; RestartMessageMinutes = 5 }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RestartMessage -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Msg * /TIME:300 Please restart.'
+    }
+    It 'refuses the restart countdown until its minutes were set on purpose, then schedules one restart' {
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand {
+            if ($FilePath -like '*shutdown.exe') { $global:SctDevTestCalls += "Shutdown $($ArgumentList -join ' ')"; return }
+            if ($FilePath -eq 'winmgmt.exe') { return 'WMI repository is consistent' }
+            '   AzureAdJoined : YES', '   DomainJoined : YES', '   TenantName : Contoso'
+        }
+        Mock -ModuleName SccmToolkit.Device Get-SctDeviceCim { if ($ClassName -eq 'Win32_OperatingSystem') { return [pscustomobject]@{ LastBootUpTime = (Get-Date).AddDays(-20) } } }
+        { Invoke-SctDeviceCheck -NoSave -Repair RestartCountdown -Confirm:$false } | Should -Throw '*RestartCountdownMinutes*'
+        { Invoke-SctDeviceCheck -NoSave -Repair RestartCountdown -Force -Confirm:$false } | Should -Throw '*RestartCountdownMinutes*'
+        { Export-SctDeviceScript -Target GroupPolicy -Repair RestartCountdown -OutputPath (Join-Path $TestDrive 'never') } | Should -Throw '*RestartCountdownMinutes*'
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        Set-SctDevTestSetting @{ RestartCountdownMinutes = 120; RestartMessageText = 'Please restart.' }
+        { Invoke-SctDeviceCheck -NoSave -Repair RestartCountdown, ReinstallClient -Confirm:$false } | Should -Throw '*cannot be named together*'
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RestartCountdown -WhatIf)
+        @($global:SctDevTestCalls).Count | Should -Be 0
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RestartCountdown -Confirm:$false)
+        @($global:SctDevTestCalls) -join '|' | Should -Be 'Shutdown /r /t 7200 /c Please restart. (This PC restarts by itself in 120 minutes.)'
+    }
+    It 'schedules no restart on a device that restarted recently with nothing pending' {
+        Mock -ModuleName SccmToolkit.Device Invoke-SctDeviceCommand {
+            if ($FilePath -like '*shutdown.exe') { $global:SctDevTestCalls += 'Shutdown'; return }
+            if ($FilePath -eq 'winmgmt.exe') { return 'WMI repository is consistent' }
+            '   AzureAdJoined : YES', '   DomainJoined : YES', '   TenantName : Contoso'
+        }
+        Set-SctDevTestSetting @{ RestartCountdownMinutes = 120 }
+        $null = @(Invoke-SctDeviceCheck -NoSave -Repair RestartCountdown -Force -Confirm:$false)
         @($global:SctDevTestCalls).Count | Should -Be 0
     }
     It 'refuses ReinstallClient together with RemoveClient' {

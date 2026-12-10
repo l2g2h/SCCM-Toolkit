@@ -182,4 +182,27 @@ Describe 'The listings that fetch each object in full' {
         $query = & (Get-Module SccmToolkit) { ($script:SctInventoryTable | Where-Object { $_.Key -eq 'cloud-apps' }).Query }
         $query | Should -Be 'SELECT ID, IsClientApp, SecretKeyExpiry FROM SMS_AAD_Application_Ex'
     }
+    It 'writes the raw data as one Excel workbook with a contents sheet and a sheet per listing' {
+        $out = Join-Path $TestDrive 'workbook'
+        $result = $script:Detail | Export-SctSiteInventory -Path $out
+        $result.Files | Should -Contain 'site-data.xlsx'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $out 'site-data.xlsx'))
+        try {
+            $read = { param($name) $reader = New-Object System.IO.StreamReader(($zip.Entries | Where-Object { $_.FullName -eq $name }).Open()); try { $reader.ReadToEnd() } finally { $reader.Dispose() } }
+            $book = [xml](& $read 'xl/workbook.xml')
+            $sheetNames = @($book.workbook.sheets.sheet | ForEach-Object { $_.name })
+            $sheetNames[0] | Should -Be 'Contents'
+            $sheetNames.Count | Should -Be (@($script:Detail.Listings).Count + 1)
+            @($sheetNames | Where-Object { $_.Length -gt 31 }).Count | Should -Be 0
+            @($sheetNames | Sort-Object -Unique).Count | Should -Be $sheetNames.Count
+            $index = [array]::IndexOf($sheetNames, 'client-component-settings') + 1
+            $sheet = & $read "xl/worksheets/sheet$index.xml"
+            { [xml]$sheet } | Should -Not -Throw
+            $sheet | Should -Match 'Push Enabled'
+            $sheet | Should -Not -Match 'hunter2'
+            (Join-Path $out 'index.html') | Should -FileContentMatch 'site-data.xlsx'
+        }
+        finally { $zip.Dispose() }
+    }
 }

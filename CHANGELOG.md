@@ -18,6 +18,13 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - **The site documentation as a Word document** (Word module 0.4.0): `Export-SctSiteWordDocument`, written from
   the saved inventory, one chapter per group and one table per listing; long listings are cut at `-MaxRows` (200)
   and point to the data files. `Export-SccmReportSet.ps1` writes it when the documentation folder is there.
+- **The raw data as one Excel workbook:** every run writes `documentation\site-data.xlsx`, a sheet per listing with
+  every property, written without Excel.
+- **Device module 0.5.0** (maintainer's choices, 2026-12-10): check SCT.DEV.024 (the client's local database error
+  log) with the repair `ClientDatabase` (refuses before deleting anything when `ccmsetup.exe` cannot be found);
+  `RestartMessage` (asks the signed-in user, never restarts); `RestartCountdown` (Windows restarts by itself; needs
+  to be named AND `RestartCountdownMinutes` set above 0 on purpose). 24 checks, 10 repairs, 8 changes. None of it
+  has run on a real device.
 - **Privacy fix in the Maester pack (0.5.5):** when the site results file is missing or unreadable, the imported
   site tests no longer write its full path into their result (a path under `C:\Users\<name>` carried a Windows
   user name into results files and reports). They show the path relative to the run folder, or the last folder

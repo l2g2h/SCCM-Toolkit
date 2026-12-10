@@ -4884,6 +4884,107 @@ function Get-SctSiteInventory {
     }
 }
 
+function Export-SctWorkbook {
+    <#
+    .SYNOPSIS
+    Writes a plain Excel workbook (.xlsx) with one sheet per table. Internal; needs no Excel and no other module.
+    .DESCRIPTION
+    Each sheet is given as @{ Name = <text>; Header = <names>; Row = <list of lists of values> }. The first row of
+    a sheet is the header, in bold and frozen. Numbers are written as numbers; everything else as text, so Excel
+    never turns a version or an Id into a date or drops leading zeros. A list in a cell is joined with "; ".
+    Sheet names are cut to Excel's 31 characters, stripped of the characters Excel refuses, and made unique.
+    A cell is cut at Excel's limit of 32,767 characters; a sheet at 1,048,575 rows below its header.
+    The file is an Office Open XML package written with .NET's ZipArchive; nothing is sent anywhere.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $Path,
+        [Parameter(Mandatory = $true)][object[]] $Sheet
+    )
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $invalid = New-Object System.Text.RegularExpressions.Regex('[^\u0009\u000A\u000D -퟿-�]')
+    $text = {
+        param($value)
+        $plain = (@($value) | ForEach-Object { "$_" }) -join '; '
+        if ($plain.Length -gt 32767) { $plain = $plain.Substring(0, 32767) }
+        [System.Security.SecurityElement]::Escape($invalid.Replace($plain, ''))
+    }
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $names = New-Object System.Collections.Generic.List[string]
+    $parts = New-Object System.Collections.Generic.List[object]
+    foreach ($one in $Sheet) {
+        $sheetName = ("$($one.Name)" -replace '[\\/\?\*\[\]:]', ' ').Trim().Trim("'")
+        if (-not $sheetName) { $sheetName = 'Sheet' }
+        if ($sheetName.Length -gt 31) { $sheetName = $sheetName.Substring(0, 31).Trim() }
+        $base = $sheetName; $n = 2
+        while ($names -contains $sheetName.ToLowerInvariant()) {
+            $suffix = " ($n)"; $n++
+            $sheetName = $base.Substring(0, [math]::Min($base.Length, 31 - $suffix.Length)) + $suffix
+        }
+        $names.Add($sheetName.ToLowerInvariant())
+        $xml = New-Object System.Text.StringBuilder
+        [void]$xml.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetData><row>')
+        foreach ($heading in @($one.Header)) { [void]$xml.Append('<c t="inlineStr" s="1"><is><t xml:space="preserve">').Append((& $text $heading)).Append('</t></is></c>') }
+        [void]$xml.Append('</row>')
+        $written = 0
+        foreach ($line in @($one.Row)) {
+            if ($written -ge 1048575) { break }
+            [void]$xml.Append('<row>')
+            foreach ($cell in @($line)) {
+                if ($cell -is [int] -or $cell -is [long] -or $cell -is [double] -or $cell -is [decimal] -or $cell -is [uint32] -or $cell -is [uint64]) {
+                    [void]$xml.Append('<c><v>').Append(([System.IConvertible]$cell).ToString($culture)).Append('</v></c>')
+                }
+                elseif ($null -eq $cell -or "$cell" -eq '') { [void]$xml.Append('<c/>') }
+                else { [void]$xml.Append('<c t="inlineStr"><is><t xml:space="preserve">').Append((& $text $cell)).Append('</t></is></c>') }
+            }
+            [void]$xml.Append('</row>')
+            $written++
+        }
+        [void]$xml.Append('</sheetData></worksheet>')
+        $parts.Add([pscustomobject]@{ Name = $sheetName; Xml = $xml.ToString() })
+    }
+    $types = New-Object System.Text.StringBuilder
+    [void]$types.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>')
+    $book = New-Object System.Text.StringBuilder
+    [void]$book.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>')
+    $rels = New-Object System.Text.StringBuilder
+    [void]$rels.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">')
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        $number = $i + 1
+        [void]$types.Append("<Override PartName=`"/xl/worksheets/sheet$number.xml`" ContentType=`"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml`"/>")
+        [void]$book.Append("<sheet name=`"$([System.Security.SecurityElement]::Escape($parts[$i].Name))`" sheetId=`"$number`" r:id=`"rId$number`"/>")
+        [void]$rels.Append("<Relationship Id=`"rId$number`" Type=`"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet`" Target=`"worksheets/sheet$number.xml`"/>")
+    }
+    [void]$types.Append('</Types>')
+    [void]$book.Append('</sheets></workbook>')
+    [void]$rels.Append("<Relationship Id=`"rId$($parts.Count + 1)`" Type=`"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles`" Target=`"styles.xml`"/></Relationships>")
+    $styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+    $root = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+    $entries = New-Object System.Collections.Generic.List[object]
+    $entries.Add(@('[Content_Types].xml', $types.ToString()))
+    $entries.Add(@('_rels/.rels', $root))
+    $entries.Add(@('xl/workbook.xml', $book.ToString()))
+    $entries.Add(@('xl/_rels/workbook.xml.rels', $rels.ToString()))
+    $entries.Add(@('xl/styles.xml', $styles))
+    for ($i = 0; $i -lt $parts.Count; $i++) { $entries.Add(@("xl/worksheets/sheet$($i + 1).xml", $parts[$i].Xml)) }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $stream = [System.IO.File]::Open($full, [System.IO.FileMode]::Create)
+    try {
+        $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in $entries) {
+                $writer = New-Object System.IO.StreamWriter(($zip.CreateEntry($entry[0])).Open(), $utf8)
+                try { $writer.Write($entry[1]) } finally { $writer.Dispose() }
+            }
+        }
+        finally { $zip.Dispose() }
+    }
+    finally { $stream.Dispose() }
+    $full
+}
+
 function Export-SctSiteInventory {
     <#
     .SYNOPSIS
@@ -4898,6 +4999,8 @@ function Export-SctSiteInventory {
       data\<listing>.csv             the columns shown on the page, for Excel: the work lists of a migration
       data\<listing>.json            EVERY property the site returned for that listing
       site-inventory.json            the whole inventory in one file
+      site-data.xlsx                 the same raw data as one Excel workbook: a contents sheet and a sheet per
+                                     listing with every property (written without Excel; values are text or numbers)
 
     The pages show the fields a person needs to rebuild or decide; nothing read is thrown away, it is in the data
     files (maintainer's choice, 2026-12-10). Pages are self-contained HTML: no scripts, no external files. All text
@@ -4942,6 +5045,31 @@ function Export-SctSiteInventory {
         }
         [System.IO.File]::WriteAllText((Join-Path $folder 'site-inventory.json'), (ConvertTo-Json -InputObject $Inventory -Depth 6), $utf8)
 
+        # The raw data once more as ONE Excel workbook: a contents sheet, then a sheet per listing with every
+        # property the site returned (maintainer's wish, 2026-12-10: the Word document is cut, the data is not).
+        $sheets = New-Object System.Collections.Generic.List[object]
+        $contents = New-Object System.Collections.Generic.List[object]
+        foreach ($listing in $listings) { $contents.Add(@([string]$listing.GroupTitle, [string]$listing.Title, [string]$listing.Key, [string]$listing.Status, @($listing.Data).Count, [string]$listing.Note)) }
+        $sheets.Add(@{ Name = 'Contents'; Header = @('Chapter', 'Listing', 'Sheet', 'State', 'Rows', 'Note'); Row = $contents.ToArray() })
+        foreach ($listing in $listings) {
+            $dataRows = @($listing.Data | Where-Object { $null -ne $_ })
+            $header = New-Object System.Collections.Generic.List[string]
+            foreach ($dataRow in $dataRows) { foreach ($property in $dataRow.PSObject.Properties) { if (-not $header.Contains($property.Name)) { $header.Add($property.Name) } } }
+            if ($header.Count -eq 0) { foreach ($column in @($listing.Columns)) { $header.Add([string]$column.Property) } }
+            $lines = New-Object System.Collections.Generic.List[object]
+            foreach ($dataRow in $dataRows) {
+                $line = New-Object System.Collections.Generic.List[object]
+                foreach ($heading in $header) {
+                    $property = $dataRow.PSObject.Properties[$heading]
+                    if ($null -eq $property) { $line.Add($null) } else { $line.Add($property.Value) }
+                }
+                $lines.Add($line.ToArray())
+            }
+            $sheets.Add(@{ Name = [string]$listing.Key; Header = $header.ToArray(); Row = $lines.ToArray() })
+        }
+        try { [void](Export-SctWorkbook -Path (Join-Path $folder 'site-data.xlsx') -Sheet $sheets.ToArray()); $workbookWritten = $true }
+        catch { $workbookWritten = $false; Write-Warning "The Excel workbook site-data.xlsx could not be written and is left out: $($_.Exception.Message)" }
+
         foreach ($group in @('Rebuild', 'Assign', 'Updates', 'Site')) {
             $inGroup = @($listings | Where-Object { $_.Group -eq $group })
             if ($inGroup.Count -eq 0) { continue }
@@ -4976,6 +5104,7 @@ function Export-SctSiteInventory {
         $b = New-Object System.Text.StringBuilder
         [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>$style</head><body>")
         [void]$b.AppendLine("<h1>$(& $encode $Title)</h1><p class=`"note`">What is at the site, object by object: the starting point of a migration plan and the record of the site before it changes. The pages show what a person needs to rebuild or decide; every property read is in the data files.</p>")
+        if ($workbookWritten) { [void]$b.AppendLine('<p class="note">All listings as one Excel workbook, with every property: <a href="site-data.xlsx">site-data.xlsx</a>.</p>') }
         [void]$b.AppendLine('<table><thead><tr><th>Group</th><th>Listing</th><th>Rows</th><th>Read</th><th>Why it matters for a migration</th><th>Files</th></tr></thead><tbody>')
         foreach ($listing in $listings) {
             $word = @{ Read = 'Read'; Empty = 'None at this site'; NotRead = 'Could not be read' }[[string]$listing.Status]
@@ -4989,7 +5118,7 @@ function Export-SctSiteInventory {
         [pscustomobject]@{
             Folder   = $folder
             Index    = $index
-            Files    = @('index.html') + $files.ToArray() + @('site-inventory.json')
+            Files    = @('index.html') + $files.ToArray() + @('site-inventory.json') + $(if ($workbookWritten) { @('site-data.xlsx') } else { @() })
             Read     = @($listings | Where-Object { $_.Status -eq 'Read' }).Count
             Empty    = @($listings | Where-Object { $_.Status -eq 'Empty' }).Count
             NotRead  = @($listings | Where-Object { $_.Status -eq 'NotRead' }).Count

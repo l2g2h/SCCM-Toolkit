@@ -61,6 +61,10 @@ Five listings fetch each object in full, one extra read per object: applications
 
 An object that cannot be read in full gives one row that says so; the listing goes on.
 
+## As one Excel workbook
+
+Every run also writes `site-data.xlsx` into the documentation folder: a contents sheet, then one sheet per listing with **every property** the site returned (the same data as the `.json` files, flat). It is written without Excel being installed. Numbers are numbers; everything else is text, so Excel does not turn a version or an Id into a date. Long sheet names are cut to Excel's 31 characters; the contents sheet gives the full titles.
+
 ## As a Word document
 
 ```powershell
@@ -68,7 +72,7 @@ Import-Module .\src\SccmToolkit.Word\SccmToolkit.Word.psd1
 Export-SctSiteWordDocument -InventoryPath .\Output\<run>\documentation -Path '.\Site documentation.docx' -PreparedFor 'Contoso'
 ```
 
-One chapter per group, one table per listing, with a table up front of what was read, what was empty and what could not be read. A listing longer than 200 rows is cut there and the document names the data file that holds the rest (`-MaxRows 0` for no limit; `-Group` for some chapters only). `Export-SccmReportSet.ps1` writes it as `Site documentation.docx` when the run's `documentation` folder sits beside the results file. The site is not contacted: the document is written from `site-inventory.json`. Not yet opened in Microsoft Word.
+One chapter per group, one table per listing, with a table up front of what was read, what was empty and what could not be read. A listing longer than 200 rows is cut there (maintainer's choice, 2026-12-10: cut by default, the full data stays in the workbook and the data files) and the document names the data file that holds the rest (`-MaxRows 0` for no limit; `-Group` for some chapters only). `Export-SccmReportSet.ps1` writes it as `Site documentation.docx` when the run's `documentation` folder sits beside the results file. The site is not contacted: the document is written from `site-inventory.json`. Not yet opened in Microsoft Word.
 
 ## Secrets are never kept
 

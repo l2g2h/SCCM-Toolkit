@@ -31,6 +31,12 @@ $script:SctDeviceDefault = [ordered]@{
     MaxDaysSinceRestart      = 7     # warn when Windows has not restarted for longer (classic client-health default)
     ClientLogSizeKB          = 4096  # warn when the client's log files are capped below this (classic client-health default); the repair ClientLogSize sets it
     MaxUpdateScanDays        = 30    # warn when the last successful Windows Update scan is older (classic client-health default)
+    ClientDatabaseLogDays    = 7     # warn when the client's database error log was written within this many days (classic client-health default)
+    RestartMessageText       = 'Your IT team asks you to restart this PC today. Please save your work, then choose Start > Power > Restart.'
+                                     # what RestartMessage shows the signed-in user, and what RestartCountdown shows with its countdown
+    RestartMessageMinutes    = 60    # how long the RestartMessage window stays on screen if nobody clicks OK
+    RestartCountdownMinutes  = 0     # 0 = RestartCountdown is OFF and refuses to run, even when named. Set the minutes of warning
+                                     # the user gets before Windows restarts BY ITSELF. Unsaved work is lost when the time is up.
     RemovalTimeoutMinutes    = 15    # how long RemoveClient waits for the client service to disappear
     ClientSetupPath          = ''    # where ReinstallClient finds ccmsetup.exe: a folder or the full path, e.g. '\server\SMS_CON\Client'.
                                      # Empty = use %windir%\ccmsetup\ccmsetup.exe if a previous install left it; otherwise refuse.
@@ -42,7 +48,7 @@ $script:SctDeviceDefault = [ordered]@{
     ResultShare              = ''    # \\server\share to copy the results file to. Empty = off.
     ResultUri                = ''    # https address to post the results to as JSON. Empty = off.
 }
-$script:SctDeviceVersion = '0.2.0'
+$script:SctDeviceVersion = '0.5.0'
 
 # =====================================================================================================
 # 2. Tables
@@ -72,6 +78,8 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.021'; Command = 'Test-SctDeviceDriverProblem';      Area = 'Client health'; Priority = 'Low' }
     [pscustomobject]@{ Id = 'SCT.DEV.022'; Command = 'Test-SctDeviceClientLogSize';      Area = 'Client health'; Priority = 'Low' }
     [pscustomobject]@{ Id = 'SCT.DEV.023'; Command = 'Test-SctDeviceUpdateScanAge';      Area = 'Client health'; Priority = 'Medium' }
+    # 024: from the classic client-health list; build chosen by the maintainer 2026-12-10. Priority proposed, not yet accepted.
+    [pscustomobject]@{ Id = 'SCT.DEV.024'; Command = 'Test-SctDeviceClientDatabase';     Area = 'Client health'; Priority = 'Medium' }
 )
 
 # What the Configuration Manager client leaves on a device. Microsoft documents the uninstall command and nothing
@@ -97,14 +105,19 @@ $script:SctDeviceRepairTable = @(
     [pscustomobject]@{ Name = 'ClientLogSize';     Kind = 'Repair'; CheckId = 'SCT.DEV.022'; Command = 'Repair-SctDeviceClientLogSize';     Does = 'Sets the size limit of the client''s log files to ClientLogSizeKB.' }
     [pscustomobject]@{ Name = 'UpdateScanPolicyFile';          Kind = 'Repair'; CheckId = 'SCT.DEV.023'; Command = 'Repair-SctDeviceUpdateScanPolicyFile';          Does = 'On a domain-joined device only: keeps a copy of the local Group Policy file (registry.pol), deletes it and runs gpupdate /force.' }
     [pscustomobject]@{ Name = 'UpdateScanPolicyFileAnyDevice'; Kind = 'Repair'; CheckId = 'SCT.DEV.023'; Command = 'Repair-SctDeviceUpdateScanPolicyFileAnyDevice'; Does = 'As the classic client-health tool: deletes the local Group Policy file (registry.pol) on any device, keeps no copy, and runs gpupdate /force.' }
+    [pscustomobject]@{ Name = 'ClientDatabase';    Kind = 'Repair'; CheckId = 'SCT.DEV.024'; Command = 'Repair-SctDeviceClientDatabase';    Does = 'Stops the client, deletes its local database files (*.sdf) and the database error log, and reinstalls the client with ccmsetup.exe. Refuses before deleting anything when ccmsetup.exe cannot be found.' }
     [pscustomobject]@{ Name = 'RefreshComplianceState'; Kind = 'Change'; CheckId = 'SCT.DEV.002'; Command = 'Update-SctDeviceComplianceState'; Does = 'Asks the client to send its full software update compliance state to the site again.' }
-    # Kind 'Change': removes something for good. Same rule (must be named), but the step itself decides whether it
+    # Kind 'Change': removes something for good, or acts on the user's session. Same rule (must be named), but the step itself decides whether it
     # applies, because "the client is installed" is a fact, not a fault.
     [pscustomobject]@{ Name = 'ReinstallClient';          Kind = 'Change'; CheckId = 'SCT.DEV.001'; Command = 'Install-SctDeviceClient';           Does = 'Runs ccmsetup.exe to install or reinstall the client when it is missing, its service will not run, or it is below MinimumClientVersion.' }
     [pscustomobject]@{ Name = 'RemoveClient';             Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClient';            Does = 'Runs the supported uninstall, ccmsetup.exe /uninstall, waits for the client service to go, and checks what is left.' }
     [pscustomobject]@{ Name = 'RemoveClientFolders';      Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientFolder';      Does = 'Deletes leftover client folders and SMSCFG.ini. Refused while the client is installed.' }
     [pscustomobject]@{ Name = 'RemoveClientRegistry';     Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientRegistry';    Does = 'Deletes leftover client registry keys. Refused while the client is installed.' }
     [pscustomobject]@{ Name = 'RemoveClientCertificates'; Kind = 'Change'; CheckId = 'SCT.DEV.017'; Command = 'Remove-SctDeviceClientCertificate'; Does = 'Deletes the client''s own certificates (store SMS). Refused while the client is installed.' }
+    # The two restart steps (maintainer's choice 2026-12-10). They act only when Windows has not restarted for longer
+    # than MaxDaysSinceRestart or a restart is pending. RestartCountdown needs a second deliberate act: a setting.
+    [pscustomobject]@{ Name = 'RestartMessage';   Kind = 'Change'; CheckId = 'SCT.DEV.020'; Command = 'Send-SctDeviceRestartMessage';    Does = 'Shows the signed-in user a Windows message asking them to restart. Never restarts anything.' }
+    [pscustomobject]@{ Name = 'RestartCountdown'; Kind = 'Change'; CheckId = 'SCT.DEV.020'; Command = 'Start-SctDeviceRestartCountdown'; Does = 'Tells Windows to restart by itself after RestartCountdownMinutes, with a message. Refuses unless that setting was set above 0. Unsaved work is lost when the time is up.' }
 )
 
 $script:SctDeviceTargetTable = @(
@@ -318,12 +331,64 @@ function Wait-SctDevice {
 function Remove-SctDeviceItem {
     <#
     .SYNOPSIS
-    Deletes a folder, file, registry key or certificate store content. Used by the three clean-up steps only.
+    Deletes a folder, file, registry key or certificate store content. Used by the three clean-up steps and the
+    repair ClientDatabase only.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory = $true)][string] $Path, [switch] $ChildrenOnly)
     if ($ChildrenOnly) { Get-ChildItem -LiteralPath $Path -ErrorAction Stop | Remove-Item -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false }
     else { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false }
+}
+
+function Get-SctDeviceFileTime {
+    <#
+    .SYNOPSIS
+    Returns LastWriteTime and CreationTime of one file, or $null when the file does not exist.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    [pscustomobject]@{ LastWriteTime = $item.LastWriteTime; CreationTime = $item.CreationTime }
+}
+
+function Get-SctDeviceFileList {
+    <#
+    .SYNOPSIS
+    Returns the full paths of the files in one folder that match a pattern (not in subfolders).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Path, [Parameter(Mandatory = $true)][string] $Filter)
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { return @() }
+    @(Get-ChildItem -LiteralPath $Path -Filter $Filter -File -Force -ErrorAction Stop | ForEach-Object { $_.FullName })
+}
+
+function Stop-SctDeviceService {
+    <#
+    .SYNOPSIS
+    Stops a service and waits up to a minute for it to stop. Used by the repair ClientDatabase only.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Name)
+    Stop-Service -Name $Name -Force -ErrorAction Stop -WhatIf:$false -Confirm:$false
+    (Get-Service -Name $Name -ErrorAction Stop).WaitForStatus('Stopped', [timespan]::FromSeconds(60))
+}
+
+function Get-SctDeviceSystemTool {
+    <#
+    .SYNOPSIS
+    Full path of a tool in the Windows System32 folder, or '' when it is not there.
+    .DESCRIPTION
+    A 32-bit PowerShell on 64-bit Windows (Intune can start one) is shown SysWOW64 in place of System32, where
+    some tools do not exist; the folder name "sysnative" reaches the real one, so that is tried first.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)][string] $Name)
+    foreach ($folder in @('sysnative', 'System32')) {
+        $candidate = Join-Path (Join-Path $env:windir $folder) $Name
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    }
+    ''
 }
 
 function Copy-SctDeviceItem {
@@ -908,7 +973,8 @@ function Test-SctDeviceLastRestart {
     WHY: updates and client changes wait for a restart; a device that never restarts falls behind without
     showing an error. With Fast Startup, "shut down" does not count as a restart, which is why this is common.
     .NOTES
-    Report only. No restart prompt is built (the classic tool has an optional one, off by default).
+    The check only reports. Two steps exist for it, each only when named: RestartMessage (asks the user) and
+    RestartCountdown (Windows restarts by itself; off until RestartCountdownMinutes is set on purpose).
     The 7-day default is the classic client-health tool's; chosen by the maintainer 2026-12-08, adjustable in
     the DEFAULTS block. Not yet run on a real device.
     .LINK
@@ -1036,6 +1102,76 @@ function Test-SctDeviceUpdateScanAge {
         return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "The last successful update scan was $days days ago (limit $max)."
     }
     New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "The last successful update scan was $days days ago (limit $max)."
+}
+
+function Get-SctDeviceClientDatabaseState {
+    <#
+    .SYNOPSIS
+    Reads what the client database check and its repair both need: the client's folder and log folder, whether
+    verbose logging is on, and the times of the database error log. Internal.
+    #>
+    [CmdletBinding()]
+    param()
+    $logFolder = "$(Get-SctDeviceRegistryValue -Path 'HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global' -Name 'LogDirectory')"
+    if (-not $logFolder) { $logFolder = [Environment]::ExpandEnvironmentVariables('%windir%\CCM\Logs') }
+    # Plain text handling, not Join-Path or Split-Path: those fail when the drive in the path is not there.
+    $logFolder = $logFolder.TrimEnd('\')
+    $clientFolder = $logFolder
+    $cut = $logFolder.LastIndexOf('\')
+    if ($cut -gt 0) { $clientFolder = $logFolder.Substring(0, $cut) }
+    $level = Get-SctDeviceRegistryValue -Path 'HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global' -Name 'LogLevel'
+    $logFile = $logFolder + '\CcmSQLCE.log'
+    [pscustomobject]@{
+        ClientFolder = $clientFolder
+        LogFolder    = $logFolder
+        LogFile      = $logFile
+        Verbose      = ($null -ne $level -and [int]$level -eq 0)
+        Time         = (Get-SctDeviceFileTime -Path $logFile)
+    }
+}
+
+function Test-SctDeviceClientDatabase {
+    <#
+    .SYNOPSIS
+    SCT.DEV.024. Does the client report errors from its local database?
+    .DESCRIPTION
+    READS: registry HKLM:\SOFTWARE\Microsoft\CCM\Logging\@Global, values LogDirectory and LogLevel; the dates of
+    the file CcmSQLCE.log in the client's log folder. The file's content is not read.
+    DECIDES: Skipped when no client. Warning when ALL of these are true: the file exists; the client is not in
+    verbose logging (LogLevel is not 0); the file was written within ClientDatabaseLogDays days; and the file
+    was created longer ago than that. Pass otherwise.
+    WHY: the client keeps policy and state in a local database (the .sdf files in its folder). The client
+    writes CcmSQLCE.log when that database gives errors; outside verbose logging the file should not grow.
+    A client with a damaged database looks installed and running and yet does not take policy.
+    .NOTES
+    AN INDIRECT SIGN, NOT PROOF. The rule (written within the days, created before them, not verbose) is the
+    classic client-health tool's; Microsoft documents the log file but no such rule. Read the log before acting.
+    Repair: ClientDatabase (only when named). On a device that is about to leave Configuration Manager, moving it
+    on is the better cure than repairing. Build chosen by the maintainer 2026-12-10. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/log-files
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $id = 'SCT.DEV.024'; $name = 'The client reports no local database errors'
+    $src = 'https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/log-files'
+    if (-not (Test-SctDeviceClientPresent)) { return New-SctDeviceNoClientResult -Id $id -Name $name }
+    $days = [int]$Setting['ClientDatabaseLogDays']
+    $state = Get-SctDeviceClientDatabaseState
+    if ($null -eq $state.Time) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data ([pscustomobject]@{ LogFileExists = $false; VerboseLogging = $state.Verbose }) -Summary 'The client has no database error log (CcmSQLCE.log).'
+    }
+    $now = Get-Date
+    $written = [int][math]::Floor(($now - [datetime]$state.Time.LastWriteTime).TotalDays)
+    $created = [int][math]::Floor(($now - [datetime]$state.Time.CreationTime).TotalDays)
+    $data = [pscustomobject]@{ LogFileExists = $true; VerboseLogging = $state.Verbose; WrittenDaysAgo = $written; CreatedDaysAgo = $created; Days = $days }
+    if ($state.Verbose) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary 'The client is in verbose logging, where a database log is expected; nothing can be told from it.'
+    }
+    if ($written -lt $days -and $created -gt $days) {
+        return New-SctDeviceResult -Id $id -Name $name -Status Warning -Source $src -Data $data -Summary "The client's database error log (CcmSQLCE.log) was written $written day(s) ago and has existed for $created days, outside verbose logging: a sign the local database may be damaged. Read the log before acting."
+    }
+    New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary "The client's database error log was last written $written day(s) ago (it counts within $days days, for a file older than that)."
 }
 
 function Test-SctDeviceCertificate {
@@ -1485,6 +1621,135 @@ function Repair-SctDeviceUpdateScanPolicyFileAnyDevice {
     }
 }
 
+function Repair-SctDeviceClientDatabase {
+    <#
+    .SYNOPSIS
+    Repair ClientDatabase: deletes the client's local database and reinstalls the client.
+    .DESCRIPTION
+    Belongs to check SCT.DEV.024. IN THIS ORDER:
+      1. Finds ccmsetup.exe exactly as ReinstallClient does (setting ClientSetupPath, else
+         %windir%\ccmsetup\ccmsetup.exe). When it is not there the repair REFUSES AND CHANGES NOTHING: a client
+         with its database deleted and no way to reinstall is worse than a client with a suspect database.
+      2. Stops the service CcmExec and waits for it to stop.
+      3. Deletes the database files (*.sdf) in the client's folder and the file CcmSQLCE.log.
+      4. Runs ReinstallClient (ccmsetup.exe with the install properties from the settings) and waits for the
+         client service to run.
+    .NOTES
+    The client builds a new database and asks the site for its policy again; that can take an hour or more, and
+    the device reports nothing until then. This is the classic client-health tool's repair, re-written. Use it only
+    while the device is meant to stay managed by the site. Cannot be named together with RemoveClient.
+    Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $setup = ''
+    $given = "$($Setting['ClientSetupPath'])"
+    if ($given) {
+        if ($given -match '(?i)ccmsetup\.exe$') { $setup = $given } else { $setup = Join-Path $given 'ccmsetup.exe' }
+    }
+    else { $setup = [Environment]::ExpandEnvironmentVariables('%windir%\ccmsetup\ccmsetup.exe') }
+    if (-not (Test-SctDevicePath -Path $setup)) { throw "Nothing was changed: ccmsetup.exe was not found at $setup, so the client could not be reinstalled afterwards. Set ClientSetupPath at the top of the script to the site's Client folder." }
+    $state = Get-SctDeviceClientDatabaseState
+    $files = @(Get-SctDeviceFileList -Path $state.ClientFolder -Filter '*.sdf')
+    if ($PSCmdlet.ShouldProcess('Configuration Manager client', "Stop the client, delete $($files.Count) database file(s) in $($state.ClientFolder) and CcmSQLCE.log, reinstall with ccmsetup.exe")) {
+        Stop-SctDeviceService -Name 'CcmExec'
+        Wait-SctDevice -Seconds 10
+        foreach ($file in $files) { Remove-SctDeviceItem -Path $file }
+        if ($null -ne $state.Time) { Remove-SctDeviceItem -Path $state.LogFile }
+        $installed = @(Install-SctDeviceClient -Setting $Setting -Confirm:$false) -join ' '
+        "Deleted $($files.Count) database file(s) and the database error log. $installed"
+    }
+}
+
+function Test-SctDeviceRestartWanted {
+    <#
+    .SYNOPSIS
+    Says whether the two restart steps apply: '' when not, otherwise the reason as text. Internal.
+    #>
+    [CmdletBinding()]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $restart = Test-SctDeviceLastRestart -Setting $Setting
+    if ($restart.Status -eq 'Warning') { return "$($restart.Summary)".TrimEnd('.') }
+    $pending = Test-SctDevicePendingRestart -Setting $Setting
+    if ($pending.Status -eq 'Warning') { return 'Windows is waiting for a restart' }
+    ''
+}
+
+function Send-SctDeviceRestartMessage {
+    <#
+    .SYNOPSIS
+    Change RestartMessage: shows the signed-in user a Windows message asking them to restart.
+    .DESCRIPTION
+    ACTS WHEN Windows has not restarted for longer than MaxDaysSinceRestart (check SCT.DEV.020) or a restart is
+    pending (check SCT.DEV.009). Otherwise it says so and does nothing.
+    DOES: runs Windows' own msg.exe, which shows the text of the setting RestartMessageText in every signed-in
+    session, with an OK button. The window closes by itself after RestartMessageMinutes.
+    NEVER restarts anything and closes nothing.
+    .NOTES
+    msg.exe is not part of Windows Home; the step fails with a plain message there. With nobody signed in,
+    nobody sees it. Each run shows the message again: schedule the run no more often than you want users asked.
+    Chosen by the maintainer 2026-12-10. Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/windows-server/administration/windows-commands/msg
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $reason = Test-SctDeviceRestartWanted -Setting $Setting
+    if (-not $reason) { return 'Windows restarted recently and no restart is pending; no message shown.' }
+    $text = "$($Setting['RestartMessageText'])"
+    if (-not $text) { throw 'RestartMessageText is empty; there is nothing to show.' }
+    $tool = Get-SctDeviceSystemTool -Name 'msg.exe'
+    if (-not $tool) { throw 'msg.exe is not on this device (it is not part of Windows Home), so no message can be shown.' }
+    $seconds = [int]([math]::Max(1, [int]$Setting['RestartMessageMinutes'])) * 60
+    if ($PSCmdlet.ShouldProcess('The signed-in user', "Show a message asking for a restart (because $reason)")) {
+        $null = @(Invoke-SctDeviceCommand -FilePath $tool -ArgumentList @('*', "/TIME:$seconds", $text))
+        "Asked the signed-in user to restart (because $reason). Nothing was restarted."
+    }
+}
+
+function Start-SctDeviceRestartCountdown {
+    <#
+    .SYNOPSIS
+    Change RestartCountdown: tells Windows to restart by itself after a warning time. OFF until set up on purpose.
+    .DESCRIPTION
+    TWO DELIBERATE ACTS ARE NEEDED (maintainer's rule, 2026-12-10): the step must be NAMED like every repair, AND
+    the setting RestartCountdownMinutes at the top of the script must have been set above 0. With the setting at
+    0, as delivered, the step refuses, also with -Force.
+    ACTS WHEN Windows has not restarted for longer than MaxDaysSinceRestart (check SCT.DEV.020) or a restart is
+    pending (check SCT.DEV.009). Otherwise it says so and does nothing.
+    DOES: runs Windows' own shutdown.exe /r /t <seconds> /c <RestartMessageText>. Windows shows the text and
+    restarts when the time is up.
+    .NOTES
+    WHEN THE TIME IS UP WINDOWS CLOSES EVERY PROGRAM WITHOUT ASKING; UNSAVED WORK IS LOST (with a waiting time
+    above 0, shutdown.exe forces programs to close). A user cannot stop it; an administrator can, with
+    "shutdown /a". When a restart is already scheduled this step leaves that one alone and says so.
+    Meant for kiosks and shared PCs that nobody restarts. Cannot be named together with ReinstallClient,
+    ClientDatabase or the RemoveClient steps: a restart in the middle of those leaves the client half done.
+    Not yet run on a real device.
+    .LINK
+    https://learn.microsoft.com/windows-server/administration/windows-commands/shutdown
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = 'High')]
+    param([hashtable] $Setting = (Get-SctDeviceSetting))
+    $minutes = [int]$Setting['RestartCountdownMinutes']
+    if ($minutes -le 0) { throw 'RestartCountdown is off: the setting RestartCountdownMinutes at the top of the script is 0. Set the minutes of warning there on purpose before naming this step.' }
+    $reason = Test-SctDeviceRestartWanted -Setting $Setting
+    if (-not $reason) { return 'Windows restarted recently and no restart is pending; no restart scheduled.' }
+    $tool = Get-SctDeviceSystemTool -Name 'shutdown.exe'
+    if (-not $tool) { throw 'shutdown.exe was not found on this device.' }
+    $text = "$($Setting['RestartMessageText'])"
+    $comment = "$text (This PC restarts by itself in $minutes minutes.)".Trim()
+    if ($comment.Length -gt 512) { $comment = $comment.Substring(0, 512) }
+    if ($PSCmdlet.ShouldProcess('Windows', "Restart by itself in $minutes minutes (because $reason)")) {
+        $out = @(Invoke-SctDeviceCommand -FilePath $tool -ArgumentList @('/r', '/t', "$($minutes * 60)", '/c', $comment)) -join ' '
+        if ($out -match '1190') { return 'A restart was already scheduled on this device; it was left as it is.' }
+        if ($out.Trim()) { throw "shutdown.exe answered: $($out.Trim())" }
+        "Windows will restart by itself in $minutes minutes (because $reason). An administrator can stop it with: shutdown /a"
+    }
+}
+
 function Update-SctDeviceComplianceState {
     <#
     .SYNOPSIS
@@ -1775,6 +2040,9 @@ function Invoke-SctDeviceCheck {
         if ($Repair -notcontains $r) { $Repair += $r }
     }
     if ($Repair -contains 'ReinstallClient' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ReinstallClient cannot be named together with RemoveClient or its clean-up steps.' }
+    if ($Repair -contains 'ClientDatabase' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ClientDatabase cannot be named together with RemoveClient or its clean-up steps.' }
+    if ($Repair -contains 'RestartCountdown' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' -or $_ -eq 'ReinstallClient' -or $_ -eq 'ClientDatabase' }).Count -gt 0) { throw 'RestartCountdown cannot be named together with ReinstallClient, ClientDatabase or the RemoveClient steps: a restart in the middle leaves the client half done.' }
+    if ($Repair -contains 'RestartCountdown' -and [int](Get-SctDeviceSetting)['RestartCountdownMinutes'] -le 0) { throw 'RestartCountdown was named but is off: set RestartCountdownMinutes above 0 at the top of the script, on purpose, first.' }
     $folder = $setting['LocalPath']
     $rows = New-Object System.Collections.Generic.List[object]
     foreach ($check in $script:SctDeviceCheckTable) {
@@ -1917,6 +2185,9 @@ function Export-SctDeviceScript {
     $wantsReinstall = ($Repair -contains 'ReinstallClient')
     if ($Force -and $Repair.Count -eq 0) { throw '-Force needs at least one repair named with -Repair.' }
     if ($Repair -contains 'ReinstallClient' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ReinstallClient cannot be named together with RemoveClient or its clean-up steps.' }
+    if ($Repair -contains 'ClientDatabase' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' }).Count -gt 0) { throw 'ClientDatabase cannot be named together with RemoveClient or its clean-up steps.' }
+    if ($Repair -contains 'RestartCountdown' -and @($Repair | Where-Object { $_ -like 'RemoveClient*' -or $_ -eq 'ReinstallClient' -or $_ -eq 'ClientDatabase' }).Count -gt 0) { throw 'RestartCountdown cannot be named together with ReinstallClient, ClientDatabase or the RemoveClient steps: a restart in the middle leaves the client half done.' }
+    if ($Repair -contains 'RestartCountdown' -and [int](Get-SctDeviceSetting)['RestartCountdownMinutes'] -le 0) { throw 'RestartCountdown was named but is off: set RestartCountdownMinutes above 0 at the top of the script, on purpose, first.' }
     $forceText = ''
     if ($Force) { $forceText = ' -Force' }
     $stamp = "# Written by Export-SctDeviceScript $($script:SctDeviceVersion) for $Target. Repairs in this file: $(if ($Repair.Count) { $Repair -join ', ' } else { 'none' })$(if ($Force) { ' (forced: run on every device)' }).`r`n"
