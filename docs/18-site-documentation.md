@@ -38,10 +38,10 @@ It is read-only: one `SELECT` per listing through the module's single reader, pl
 | File | What it holds |
 |---|---|
 | `index.html` | The front page: every listing, its row count, whether it could be read, why it matters for a migration |
-| `rebuild-in-intune.html` | Applications with deployment types and detection, packages and programs, task sequences, scripts, baselines, configuration policies, antimalware policies, boot images, operating system images, driver packages |
-| `who-gets-what.html` | Collections, deployments, client settings |
+| `rebuild-in-intune.html` | Applications with deployment types and detection, packages and programs, task sequences and their steps, scripts, baselines, configuration policies, antimalware policies, boot images, operating system images, driver packages |
+| `who-gets-what.html` | Collections, their membership rules and maintenance windows, deployments, client settings and the values of custom ones |
 | `windows-updates.html` | Synchronization, products and classifications, update groups, deployment packages, automatic deployment rules and servicing plans, third-party catalogs |
-| `the-site.html` | Sites, site system roles, distribution points, boundaries, boundary groups, administrators, security roles, maintenance tasks, updates and servicing history, forests |
+| `the-site.html` | Sites, site system roles, distribution points, boundaries, boundary groups, discovery method settings, administrators, security roles, maintenance tasks, updates and servicing history, forests |
 | `data\<listing>.csv` | The columns shown on the page, for Excel: the work lists |
 | `data\<listing>.json` | Every property the site returned for that listing |
 | `site-inventory.json` | The whole inventory in one file |
@@ -55,9 +55,15 @@ The files name servers, accounts, applications and collections, and command line
 - **Could not be read**: the read failed; the reason is shown (missing access, or a class this site does not have). The other listings are not affected.
 - A note "The site returned no property named ..." means a column is empty because the site has no such property. That is a fault in the listing's definition, to be corrected when seen on a real site.
 
+## The listings that take longest
+
+Five listings fetch each object in full, one extra read per object: applications (their definition), collection membership rules, maintenance windows, task sequence steps, client setting values. Allow about a second per ten objects. On a site with thousands of collections, `Get-SctSiteInventory -SkipObjectDetail` leaves the last four out, and `-SkipApplicationDetail` the first.
+
+An object that cannot be read in full gives one row that says so; the listing goes on.
+
 ## Not listed yet
 
-The steps of task sequences; the membership rules of collections; the value of each client setting; maintenance window schedules; discovery method settings; the content of configuration items and of firewall and other endpoint protection policies. Roadmap item 15 in [07-status-and-roadmap.md](07-status-and-roadmap.md).
+The default client settings (only custom client settings have their values listed); the content of configuration items and of firewall and other endpoint protection policies beyond their names. Roadmap item 15 in [07-status-and-roadmap.md](07-status-and-roadmap.md).
 
 ## How to add or correct a listing
 

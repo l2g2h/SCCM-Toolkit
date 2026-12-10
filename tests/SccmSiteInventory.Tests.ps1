@@ -14,6 +14,7 @@ Describe 'Get-SctSiteInventory' {
             if ($Query -match 'FROM SMS_Collection') { return @([pscustomobject]@{ Name = 'B'; CollectionID = 'CON00002' }, [pscustomobject]@{ Name = 'A'; CollectionID = 'CON00001' }) }
             return @()
         }
+        Mock -ModuleName SccmToolkit Get-SctFullObject { [pscustomobject]@{ CollectionRules = @() } }
         $script:Inventory = Get-SctSiteInventory -SiteCode CON -SkipApplicationDetail
     }
     It 'returns a listing for every entry of the table except applications when their detail is skipped' {
@@ -77,5 +78,75 @@ Describe 'Export-SctSiteInventory' {
         @(Get-Content -LiteralPath (Join-Path $script:Out 'data\scripts.csv')).Count | Should -Be 1
         (Get-Content -LiteralPath (Join-Path $script:Out 'rebuild-in-intune.html') -Raw) | Should -Match 'None at this site'
         (Get-Content -LiteralPath (Join-Path $script:Out 'index.html') -Raw) | Should -Match 'Could not be read'
+    }
+}
+
+Describe 'The listings that fetch each object in full' {
+    BeforeAll {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM SMS_Collection WHERE IsBuiltIn = 0') { return @([pscustomobject]@{ Name = 'All laptops'; CollectionID = 'CON00010' }, [pscustomobject]@{ Name = 'Broken'; CollectionID = 'CON00012' }, [pscustomobject]@{ Name = 'Empty'; CollectionID = 'CON00011' }) }
+            if ($Query -match 'FROM SMS_CollectionSettings') { return @([pscustomobject]@{ CollectionID = 'CON00010'; Kind = 'Settings' }) }
+            if ($Query -match 'FROM SMS_TaskSequencePackage') { return @([pscustomobject]@{ Name = 'Build Windows 11'; PackageID = 'CON00020' }) }
+            if ($Query -match 'FROM SMS_ClientSettings') { return @([pscustomobject]@{ Name = 'Workstations'; Priority = 1 }) }
+            if ($Query -match 'FROM SMS_SCI_Component') {
+                return @(
+                    [pscustomobject]@{ SiteCode = 'CON'; ComponentName = 'SMS_AD_SYSTEM_DISCOVERY_AGENT'; Props = @([pscustomobject]@{ PropertyName = 'SETTINGS'; Value = 0; Value1 = 'ACTIVE'; Value2 = '' }); PropLists = @([pscustomobject]@{ PropertyListName = 'AD Containers'; Values = @('LDAP://OU=PCs,DC=contoso,DC=example', '0') }) }
+                    [pscustomobject]@{ SiteCode = 'CON'; ComponentName = 'SMS_POLICY_PROVIDER'; Props = @([pscustomobject]@{ PropertyName = 'X'; Value = 1; Value1 = ''; Value2 = '' }); PropLists = @() }
+                )
+            }
+            return @()
+        }
+        Mock -ModuleName SccmToolkit Get-SctFullObject {
+            if ($Object.PSObject.Properties['Name'] -and $Object.Name -eq 'All laptops') {
+                return [pscustomobject]@{ CollectionRules = @(
+                        [pscustomobject]@{ RuleClass = 'SMS_CollectionRuleQuery'; RuleName = 'Laptops'; QueryExpression = 'select * from SMS_R_System where IsLaptop = 1' }
+                        [pscustomobject]@{ RuleClass = 'SMS_CollectionRuleDirect'; RuleName = 'CON-PC-001'; ResourceID = 16777220 }
+                        [pscustomobject]@{ RuleClass = 'SMS_CollectionRuleIncludeCollection'; RuleName = 'Pilot'; IncludeCollectionID = 'CON00002' }
+                        [pscustomobject]@{ RuleClass = 'SMS_CollectionRuleExcludeCollection'; RuleName = 'Not servers'; ExcludeCollectionID = 'CON00003' }) }
+            }
+            if ($Object.PSObject.Properties['Name'] -and $Object.Name -eq 'Broken') { throw 'Access denied' }
+            if ($Object.PSObject.Properties['Name'] -and $Object.Name -eq 'Empty') { return [pscustomobject]@{ CollectionRules = @() } }
+            if ($Object.PSObject.Properties['PackageID']) { return [pscustomobject]@{ Sequence = '<sequence version="3.10"><group name="Install"><step type="SMS_TaskSequence_ApplyOperatingSystemAction" name="Apply OS"><action>OSDApplyOS.exe /image:CON00030</action></step><group name="Drivers" disable="true"><step type="SMS_TaskSequence_RunCommandLineAction" name="Run"><action>cmd /c echo</action></step></group></group><step type="SMS_TaskSequence_RebootAction" name="Last"><action>smsboot.exe</action></step></sequence>' } }
+            if ($Object.PSObject.Properties['Priority']) { return [pscustomobject]@{ AgentConfigurations = @([pscustomobject]@{ RuleClass = 'SMS_SoftwareUpdatesClientConfig'; AgentID = 9; Enabled = $true; ScanSchedule = '0001'; Unset = $null }) } }
+            return [pscustomobject]@{ ServiceWindows = @([pscustomobject]@{ Name = 'Sunday night'; Description = ''; IsEnabled = $true; ServiceWindowType = 1; Duration = 240; StartTime = '20260104020000.000000+***'; RecurrenceType = 3 }) }
+        }
+        $script:Detail = Get-SctSiteInventory -SiteCode CON -SkipApplicationDetail
+        $script:Rows = { param($key) @(($script:Detail.Listings | Where-Object { $_.Key -eq $key }).Rows) }
+    }
+    It 'lists every membership rule by kind, says when a collection has none, and reports one that cannot be read without stopping' {
+        $rules = & $script:Rows 'collection-rules'
+        @($rules | Where-Object { $_.Collection -eq 'All laptops' } | ForEach-Object { $_.RuleType }) | Should -Be @('Query', 'Direct member', 'Include collection', 'Exclude collection')
+        ($rules | Where-Object { $_.RuleType -eq 'Query' }).Definition | Should -Match 'IsLaptop = 1'
+        ($rules | Where-Object { $_.RuleType -eq 'Exclude collection' }).Definition | Should -Be 'CON00003'
+        ($rules | Where-Object { $_.Collection -eq 'Empty' }).RuleType | Should -Be '(no rules)'
+        ($rules | Where-Object { $_.Collection -eq 'Broken' }).Definition | Should -Match 'Access denied'
+    }
+    It 'lists maintenance windows with their length and recurrence' {
+        $windows = & $script:Rows 'maintenance-windows'
+        $windows.Count | Should -Be 1
+        $windows[0].Name | Should -Be 'Sunday night'
+        $windows[0].DurationMinutes | Should -Be 240
+    }
+    It 'lists task sequence groups and steps in order, with the group each sits in' {
+        $steps = & $script:Rows 'task-sequence-steps'
+        @($steps | ForEach-Object { "$($_.Order) $($_.Kind) $($_.Name)" }) | Should -Be @('1 Group Install', '2 Step Apply OS', '3 Group Drivers', '4 Step Run', '5 Step Last')
+        ($steps | Where-Object { $_.Name -eq 'Run' }).Group | Should -Be 'Install > Drivers'
+        ($steps | Where-Object { $_.Name -eq 'Drivers' }).Disabled | Should -Be $true
+        ($steps | Where-Object { $_.Name -eq 'Apply OS' }).Action | Should -Match 'OSDApplyOS'
+    }
+    It 'lists each value of a custom client settings object and leaves unset ones out' {
+        $values = & $script:Rows 'client-setting-values'
+        @($values | ForEach-Object { $_.Setting }) | Should -Be @('Enabled', 'ScanSchedule')
+        $values[0].Agent | Should -Be 'SoftwareUpdatesClientConfig'
+    }
+    It 'lists the settings of discovery methods only' {
+        $settings = & $script:Rows 'discovery-settings'
+        @($settings | ForEach-Object { $_.Method } | Sort-Object -Unique) | Should -Be @('SMS_AD_SYSTEM_DISCOVERY_AGENT')
+        ($settings | Where-Object { $_.Setting -eq 'AD Containers' }).Value1 | Should -Match '^LDAP://OU=PCs'
+    }
+    It 'leaves the four slow listings out with -SkipObjectDetail but keeps discovery, which needs no second read' {
+        $keys = @((Get-SctSiteInventory -SiteCode CON -SkipApplicationDetail -SkipObjectDetail).Listings | ForEach-Object { $_.Key })
+        foreach ($key in 'collection-rules', 'maintenance-windows', 'task-sequence-steps', 'client-setting-values') { $keys | Should -Not -Contain $key }
+        $keys | Should -Contain 'discovery-settings'
     }
 }

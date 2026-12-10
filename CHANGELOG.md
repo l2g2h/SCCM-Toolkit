@@ -2,7 +2,16 @@
 
 Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.psd1`. Checks marked verified are listed in `docs/07-status-and-roadmap.md`.
 
-## Site documentation, first version: site module 0.18.0, pack 0.5.4 (unreleased, not yet read from a live site)
+## Site documentation, the detail listings: site module 0.19.0 (unreleased, not yet read from a live site)
+
+- Five more listings (35 in all): collection membership rules, maintenance windows, task sequence steps (groups and
+  steps in order), the values of custom client settings, and discovery method settings.
+- The first four fetch each object in full, one extra read per object; `Get-SctSiteInventory -SkipObjectDetail`
+  leaves them out on a very large site. An object that cannot be read gives one row that says so.
+- Still not listed: the default client settings, and the content of configuration items and endpoint protection
+  policies.
+
+## Site documentation, first version: site module 0.18.0, pack 0.5.4 (released as v0.1.1)
 
 - New `Get-SctSiteInventory` and `Export-SctSiteInventory`: the site listed object by object, 30 listings in four groups
   (what must be rebuilt in Intune; who gets what; Windows updates; the site itself). A front page, a page per group, and

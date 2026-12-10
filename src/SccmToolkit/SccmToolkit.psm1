@@ -4395,6 +4395,9 @@ $script:SctInventoryTable = @(
     @{ Key = 'task-sequences'; Group = 'Rebuild'; Title = 'Task sequences'; Query = 'SELECT * FROM SMS_TaskSequencePackage'; Sort = 'Name'
         Why = 'Operating system deployment is replaced by Windows Autopilot; other task sequences become apps or scripts. The steps of each are not listed yet.'
         Fields = @('Name', 'Task sequence', 'PackageID', 'Package ID', 'Description', 'Description', 'BootImageID', 'Boot image', 'LastRefreshTime', 'Last updated') }
+    @{ Key = 'task-sequence-steps'; Group = 'Rebuild'; Title = 'Task sequence steps'; Special = 'TaskSequenceSteps'
+        Why = 'What each task sequence does, group by group and step by step: the list to turn into Autopilot profiles, apps and scripts.'
+        Fields = @('TaskSequence', 'Task sequence', 'Order', 'No.', 'Kind', 'Group or step', 'Group', 'Inside group', 'Name', 'Name', 'Type', 'Step type', 'Disabled', 'Disabled', 'Action', 'Command (start of it)') }
     @{ Key = 'scripts'; Group = 'Rebuild'; Title = 'Scripts (Run Scripts)'; Query = 'SELECT * FROM SMS_Scripts'; Sort = 'ScriptName'
         Why = 'Each becomes an Intune platform script or a Remediation run on demand.'
         Fields = @('ScriptName', 'Script', 'Author', 'Author', 'ApprovalState', 'Approval state', 'LastUpdateTime', 'Last updated') }
@@ -4420,12 +4423,21 @@ $script:SctInventoryTable = @(
     @{ Key = 'collections'; Group = 'Assign'; Title = 'Collections'; Query = 'SELECT * FROM SMS_Collection'; Sort = 'Name'
         Why = 'Collections that have deployments become Microsoft Entra groups or Intune filters. The membership rules of each are not listed yet.'
         Fields = @('Name', 'Collection', 'CollectionID', 'Collection ID', 'CollectionType', 'Type (1 user, 2 device)', 'MemberCount', 'Members', 'LimitToCollectionName', 'Limited to', 'RefreshType', 'Refresh type', 'IsBuiltIn', 'Built in', 'ServiceWindowsCount', 'Maintenance windows', 'CollectionVariablesCount', 'Variables', 'Comment', 'Comment') }
+    @{ Key = 'collection-rules'; Group = 'Assign'; Title = 'Collection membership rules'; Special = 'CollectionRules'
+        Why = 'How each collection picks its members. A query rule shows what a dynamic Microsoft Entra group or an Intune filter has to express; direct members become assigned group members.'
+        Fields = @('Collection', 'Collection', 'CollectionID', 'Collection ID', 'RuleType', 'Rule type', 'RuleName', 'Rule', 'Definition', 'Query or target') }
+    @{ Key = 'maintenance-windows'; Group = 'Assign'; Title = 'Maintenance windows'; Special = 'MaintenanceWindows'
+        Why = 'When changes are allowed on which devices; update rings, deadlines and active hours take their place.'
+        Fields = @('CollectionID', 'Collection ID', 'Name', 'Window', 'Description', 'Description', 'Enabled', 'Enabled', 'Type', 'Type (1 all, 4 updates, 5 task sequences)', 'DurationMinutes', 'Minutes', 'StartTime', 'Starts', 'RecurrenceType', 'Recurrence (1 none, 2 daily, 3 weekly, 4 monthly by weekday, 5 monthly by date)') }
     @{ Key = 'deployments'; Group = 'Assign'; Title = 'Deployments'; Query = 'SELECT * FROM SMS_DeploymentSummary'; Sort = 'CollectionName'
         Why = 'What is deployed to which collection: the assignments to recreate in Intune.'
         Fields = @('SoftwareName', 'What', 'CollectionName', 'Collection', 'CollectionID', 'Collection ID', 'FeatureType', 'Kind (number)', 'DeploymentIntent', 'Intent (1 required, 2 available)', 'NumberTargeted', 'Targeted', 'NumberSuccess', 'Success', 'NumberErrors', 'Errors', 'DeploymentTime', 'Deployed on') }
     @{ Key = 'client-settings'; Group = 'Assign'; Title = 'Client settings'; Query = 'SELECT * FROM SMS_ClientSettings'; Sort = 'Priority'
-        Why = 'Custom client settings show what the organisation changed from the defaults. The value of each setting is not listed yet.'
+        Why = 'Custom client settings show what the organisation changed from the defaults. Their values are in the next listing.'
         Fields = @('Name', 'Client settings', 'Description', 'Description', 'Type', 'Type (0 default, 1 device, 2 user)', 'Priority', 'Priority', 'Enabled', 'Enabled', 'AssignmentCount', 'Deployments') }
+    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (custom client settings)'; Special = 'ClientSettingValues'
+        Why = 'Every value set in a custom client settings object: what to carry into Intune policy. The default client settings are not listed.'
+        Fields = @('ClientSettings', 'Client settings', 'Agent', 'Area', 'Setting', 'Setting', 'Value', 'Value') }
     # --- Windows updates
     @{ Key = 'update-sync'; Group = 'Updates'; Title = 'Software update point synchronization'; Query = 'SELECT * FROM SMS_SUPSyncStatus'; Sort = 'WSUSServerName'
         Why = 'Whether the site still synchronizes updates, and when it last did.'
@@ -4461,6 +4473,9 @@ $script:SctInventoryTable = @(
     @{ Key = 'boundary-groups'; Group = 'Site'; Title = 'Boundary groups'; Query = 'SELECT * FROM SMS_BoundaryGroup'; Sort = 'Name'
         Why = 'Which networks use which servers.'
         Fields = @('Name', 'Boundary group', 'Description', 'Description', 'MemberCount', 'Boundaries', 'SiteSystemCount', 'Site systems', 'DefaultSiteCode', 'Assigns site') }
+    @{ Key = 'discovery-settings'; Group = 'Site'; Title = 'Discovery method settings'; Special = 'Discovery'
+        Why = 'Which discovery methods run, where they look and how often: what to switch off as devices and users leave Active Directory.'
+        Fields = @('Method', 'Discovery method', 'SiteCode', 'Site', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
     @{ Key = 'administrators'; Group = 'Site'; Title = 'Administrative users'; Query = 'SELECT * FROM SMS_Admin'; Sort = 'LogonName'
         Why = 'Who can administer the site; the access to remove at the end.'
         Fields = @('LogonName', 'Account', 'IsGroup', 'Group', 'RoleNames', 'Roles', 'CollectionNames', 'Collections', 'CategoryNames', 'Scopes') }
@@ -4477,6 +4492,163 @@ $script:SctInventoryTable = @(
         Why = 'Where the site discovers and publishes; the directory entries to clean up at the end.'
         Fields = @('ForestFQDN', 'Forest', 'Description', 'Description', 'EnableDiscovery', 'Discovery', 'PublishingStatus', 'Publishing status') }
 )
+
+function Get-SctFullObject {
+    <#
+    .SYNOPSIS
+    Fetches one object from the SMS Provider again, with the properties a query leaves empty. Unit tests replace
+    this function.
+    .DESCRIPTION
+    Some properties are "lazy": a query does not fill them, the single object has to be read again (collection
+    rules, maintenance windows, the steps of a task sequence, the values of client settings). That second read
+    cannot go through Get-SctCimData, so it is kept in this one small function, which tests mock.
+
+    Internal: not exported. Read-only.
+    .PARAMETER Object
+    One row as returned by Get-SctCimData.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)] $Object)
+    $Object | Get-CimInstance -ErrorAction Stop
+}
+
+function Get-SctInventoryDetail {
+    <#
+    .SYNOPSIS
+    Reads one of the documentation listings that needs each object fetched in full. Internal.
+    .DESCRIPTION
+    Returns plain rows for one of these listings (the Kind):
+
+      CollectionRules     one row per membership rule of every collection that is not built in
+      MaintenanceWindows  one row per maintenance window, for collections that have any
+      TaskSequenceSteps   one row per group and step of every task sequence, in order
+      ClientSettingValues one row per setting value of every custom client settings object
+      Discovery           one row per property of every discovery method (no second read: one query)
+
+    One extra read per collection, task sequence or client settings object (Get-SctFullObject). An object that
+    cannot be read in full gives one row that says so, and the others go on.
+
+    NOT VERIFIED on a live site. Property names are from Microsoft's SMS Provider reference: CollectionRules
+    (SMS_CollectionRuleQuery, Direct, IncludeCollection, ExcludeCollection), SMS_CollectionSettings.ServiceWindows,
+    SMS_TaskSequencePackage.Sequence (an XML text with group and step elements), SMS_ClientSettings.AgentConfigurations.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][ValidateSet('CollectionRules', 'MaintenanceWindows', 'TaskSequenceSteps', 'ClientSettingValues', 'Discovery')][string] $Kind,
+        [string] $SiteCode, [string] $SiteServer = 'localhost', $CimSession
+    )
+    $read = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
+    $value = { param($object, $name) if ($null -ne $object -and $null -ne $object.PSObject.Properties[$name]) { $object.$name } else { $null } }
+    $className = {
+        param($object)
+        if ($null -ne $object -and $null -ne $object.PSObject.Properties['CimClass'] -and $null -ne $object.CimClass) { [string]$object.CimClass.CimClassName }
+        elseif ($null -ne $object -and $null -ne $object.PSObject.Properties['RuleClass']) { [string]$object.RuleClass }
+        else { '' }
+    }
+    switch ($Kind) {
+        'CollectionRules' {
+            $collections = @(Get-SctCimData @read -Query 'SELECT * FROM SMS_Collection WHERE IsBuiltIn = 0' | Sort-Object Name)
+            foreach ($collection in $collections) {
+                try { $rules = @((Get-SctFullObject -Object $collection).CollectionRules) }
+                catch { [pscustomobject]@{ Collection = $collection.Name; CollectionID = $collection.CollectionID; RuleType = '(could not be read)'; RuleName = ''; Definition = $_.Exception.Message }; continue }
+                if ($rules.Count -eq 0) { [pscustomobject]@{ Collection = $collection.Name; CollectionID = $collection.CollectionID; RuleType = '(no rules)'; RuleName = ''; Definition = '' }; continue }
+                foreach ($rule in $rules) {
+                    if ($null -eq $rule) { continue }
+                    $class = & $className $rule
+                    $type = 'Other'; $definition = ''
+                    if ($class -match 'Query') { $type = 'Query'; $definition = [string](& $value $rule 'QueryExpression') }
+                    elseif ($class -match 'Direct') { $type = 'Direct member'; $definition = "Resource ID $(& $value $rule 'ResourceID')" }
+                    elseif ($class -match 'Include') { $type = 'Include collection'; $definition = [string](& $value $rule 'IncludeCollectionID') }
+                    elseif ($class -match 'Exclude') { $type = 'Exclude collection'; $definition = [string](& $value $rule 'ExcludeCollectionID') }
+                    [pscustomobject]@{ Collection = $collection.Name; CollectionID = $collection.CollectionID; RuleType = $type; RuleName = [string](& $value $rule 'RuleName'); Definition = $definition }
+                }
+            }
+        }
+        'MaintenanceWindows' {
+            foreach ($settings in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_CollectionSettings')) {
+                try { $windows = @((Get-SctFullObject -Object $settings).ServiceWindows) }
+                catch { [pscustomobject]@{ CollectionID = $settings.CollectionID; Name = '(could not be read)'; Description = $_.Exception.Message; Enabled = $null; Type = $null; DurationMinutes = $null; StartTime = $null; RecurrenceType = $null }; continue }
+                foreach ($window in $windows) {
+                    if ($null -eq $window) { continue }
+                    [pscustomobject]@{
+                        CollectionID = $settings.CollectionID; Name = [string](& $value $window 'Name'); Description = [string](& $value $window 'Description')
+                        Enabled = (& $value $window 'IsEnabled'); Type = (& $value $window 'ServiceWindowType'); DurationMinutes = (& $value $window 'Duration')
+                        StartTime = (ConvertTo-SctInventoryValue -Value (& $value $window 'StartTime')); RecurrenceType = (& $value $window 'RecurrenceType')
+                    }
+                }
+            }
+        }
+        'TaskSequenceSteps' {
+            foreach ($sequence in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_TaskSequencePackage' | Sort-Object Name)) {
+                $xml = $null
+                try { $xml = [xml][string](Get-SctFullObject -Object $sequence).Sequence }
+                catch { [pscustomobject]@{ TaskSequence = $sequence.Name; PackageID = $sequence.PackageID; Order = 0; Kind = '(could not be read)'; Group = ''; Name = ''; Type = ''; Disabled = $null; Action = $_.Exception.Message }; continue }
+                if ($null -eq $xml -or $null -eq $xml.DocumentElement) { continue }
+                $order = 0
+                # Depth-first, in document order: a group row, then its steps and sub-groups.
+                $stack = New-Object System.Collections.Stack
+                $children = @($xml.DocumentElement.ChildNodes)
+                for ($i = $children.Count - 1; $i -ge 0; $i--) { $stack.Push(@($children[$i], '')) }
+                while ($stack.Count -gt 0) {
+                    $item = $stack.Pop(); $node = $item[0]; $path = [string]$item[1]
+                    if ($node.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+                    $local = [string]$node.LocalName
+                    if ($local -ne 'group' -and $local -ne 'step') { continue }
+                    $order++
+                    $name = [string]$node.GetAttribute('name')
+                    $disabled = ([string]$node.GetAttribute('disable') -eq 'true')
+                    if ($local -eq 'group') {
+                        [pscustomobject]@{ TaskSequence = $sequence.Name; PackageID = $sequence.PackageID; Order = $order; Kind = 'Group'; Group = $path; Name = $name; Type = ''; Disabled = $disabled; Action = '' }
+                        $inner = @($node.ChildNodes)
+                        $innerPath = $name
+                        if ($path) { $innerPath = "$path > $name" }
+                        for ($i = $inner.Count - 1; $i -ge 0; $i--) { $stack.Push(@($inner[$i], $innerPath)) }
+                    }
+                    else {
+                        $action = ''
+                        $actionNode = $node.SelectSingleNode("*[local-name()='action']")
+                        if ($actionNode) { $action = ([string]$actionNode.InnerText).Trim() }
+                        if ($action.Length -gt 400) { $action = $action.Substring(0, 400) + ' ...' }
+                        [pscustomobject]@{ TaskSequence = $sequence.Name; PackageID = $sequence.PackageID; Order = $order; Kind = 'Step'; Group = $path; Name = $name; Type = [string]$node.GetAttribute('type'); Disabled = $disabled; Action = $action }
+                    }
+                }
+            }
+        }
+        'ClientSettingValues' {
+            foreach ($settings in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettings' | Sort-Object Priority)) {
+                try { $agents = @((Get-SctFullObject -Object $settings).AgentConfigurations) }
+                catch { [pscustomobject]@{ ClientSettings = $settings.Name; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message }; continue }
+                foreach ($agent in $agents) {
+                    if ($null -eq $agent) { continue }
+                    $agentName = & $className $agent
+                    if (-not $agentName) { $agentName = "Agent $(& $value $agent 'AgentID')" }
+                    $names = @()
+                    if ($null -ne $agent.PSObject.Properties['CimInstanceProperties']) { $names = @($agent.CimInstanceProperties | ForEach-Object { $_.Name }) }
+                    else { $names = @($agent.PSObject.Properties | Where-Object { $_.MemberType -in @('NoteProperty', 'Property') } | ForEach-Object { $_.Name }) }
+                    foreach ($name in $names) {
+                        if ($name -in @('AgentID', 'RuleClass')) { continue }
+                        $setting = $agent.$name
+                        if ($null -eq $setting) { continue }
+                        [pscustomobject]@{ ClientSettings = $settings.Name; Agent = ($agentName -replace '^SMS_', ''); Setting = $name; Value = (ConvertTo-SctInventoryValue -Value $setting) }
+                    }
+                }
+            }
+        }
+        'Discovery' {
+            $components = @(Get-SctCimData @read -Query 'SELECT SiteCode, ComponentName, Props, PropLists FROM SMS_SCI_Component' | Where-Object { [string]$_.ComponentName -match 'DISCOVERY' } | Sort-Object ComponentName)
+            foreach ($component in $components) {
+                foreach ($prop in @(& $value $component 'Props')) {
+                    if ($null -eq $prop) { continue }
+                    [pscustomobject]@{ Method = $component.ComponentName; SiteCode = $component.SiteCode; Setting = [string](& $value $prop 'PropertyName'); Value = (& $value $prop 'Value'); Value1 = [string](& $value $prop 'Value1'); Value2 = [string](& $value $prop 'Value2') }
+                }
+                foreach ($list in @(& $value $component 'PropLists')) {
+                    if ($null -eq $list) { continue }
+                    [pscustomobject]@{ Method = $component.ComponentName; SiteCode = $component.SiteCode; Setting = [string](& $value $list 'PropertyListName'); Value = $null; Value1 = (@(& $value $list 'Values') -join '; '); Value2 = '' }
+                }
+            }
+        }
+    }
+}
 
 function ConvertTo-SctInventoryValue {
     <#
@@ -4506,9 +4678,10 @@ function Get-SctSiteInventory {
     starting point of a migration plan and as the record of the site before it changes. The listings are in four
     groups chosen by the maintainer: what must be rebuilt in Intune, who gets what, Windows updates, the site itself.
 
-    READ-ONLY. Every listing is one SELECT through Get-SctCimData, the same single reader the checks use. The
-    applications listing also reads each application's definition (one extra read per application; allow about a
-    second per ten applications).
+    READ-ONLY. Every listing is one SELECT through Get-SctCimData, the same single reader the checks use. Five
+    listings also fetch each object in full, one extra read per object: applications (their definition),
+    collection membership rules, maintenance windows, task sequence steps, client setting values. Allow about a
+    second per ten objects; -SkipApplicationDetail and -SkipObjectDetail leave them out.
 
     WHAT COMES BACK: one object with the site code, the time, and Listings. Each listing has Key, Group, Title, Why
     (why it matters for a migration), Status (Read, Empty or NotRead), Note, Columns (heading and property of the
@@ -4518,8 +4691,8 @@ function Get-SctSiteInventory {
     property the site does not have stays empty and is named in Note, so a wrong property name is visible, not hidden.
 
     NOT VERIFIED: no listing has been read on a live site by this toolkit yet (docs/07, item 15).
-    NOT LISTED YET: the steps of task sequences, the membership rules of collections, the value of each client
-    setting, maintenance window schedules, discovery method settings.
+    NOT LISTED YET: the default client settings, the content of configuration items and of endpoint protection
+    policies other than their names.
     .PARAMETER SiteCode
     Three-character site code. Found automatically when left out.
     .PARAMETER SiteServer
@@ -4530,6 +4703,10 @@ function Get-SctSiteInventory {
     Read only these groups: Rebuild, Assign, Updates, Site. Default: all four.
     .PARAMETER SkipApplicationDetail
     Do not read each application's definition; the applications listing is then left out. For a very large site.
+    .PARAMETER SkipObjectDetail
+    Leave out the listings that fetch every collection, task sequence and client settings object in full
+    (collection membership rules, maintenance windows, task sequence steps, client setting values). One read per
+    object: on a site with thousands of collections that is the slowest part.
     .EXAMPLE
     Get-SctSiteInventory | Export-SctSiteInventory -Path .\Output\documentation
     .EXAMPLE
@@ -4548,7 +4725,8 @@ function Get-SctSiteInventory {
         [string] $SiteServer = 'localhost',
         $CimSession,
         [ValidateSet('Rebuild', 'Assign', 'Updates', 'Site')][string[]] $Group = @('Rebuild', 'Assign', 'Updates', 'Site'),
-        [switch] $SkipApplicationDetail
+        [switch] $SkipApplicationDetail,
+        [switch] $SkipObjectDetail
     )
     if (-not $SiteCode) { $SiteCode = Get-SctSiteCode -SiteServer $SiteServer -CimSession $CimSession }
     $listings = New-Object System.Collections.Generic.List[object]
@@ -4560,7 +4738,12 @@ function Get-SctSiteInventory {
         $columns = @(for ($i = 0; $i -lt $entry.Fields.Count; $i += 2) { [pscustomobject]@{ Property = $entry.Fields[$i]; Heading = $entry.Fields[$i + 1] } })
         $status = 'Read'; $note = ''; $objects = @()
         try {
-            if ($entry.ContainsKey('Special') -and $entry.Special -eq 'Applications') {
+            if ($entry.ContainsKey('Special') -and $entry.Special -ne 'Applications') {
+                # Listings that fetch each object in full (one extra read per object), or build their own rows.
+                if ($SkipObjectDetail -and $entry.Special -ne 'Discovery') { continue }
+                $objects = @(Get-SctInventoryDetail -Kind $entry.Special -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession)
+            }
+            elseif ($entry.ContainsKey('Special') -and $entry.Special -eq 'Applications') {
                 if ($SkipApplicationDetail) { continue }
                 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('sct-apps-' + [guid]::NewGuid().ToString('N'))
                 try { $objects = @(Export-SctApplicationInventory -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession -Path $temp -PassThru) }
@@ -4708,7 +4891,7 @@ function Export-SctSiteInventory {
             [void]$b.AppendLine("<tr><td><a href=`"$($pageName[$listing.Group])`">$(& $encode $listing.GroupTitle)</a></td><td><a href=`"$($pageName[$listing.Group])#$($listing.Key)`">$(& $encode $listing.Title)</a></td><td>$($listing.Rows.Count)</td><td class=`"$($listing.Status)`">$(& $encode $word)</td><td>$(& $encode $listing.Why)</td><td><a href=`"data/$($listing.Key).csv`">csv</a> <a href=`"data/$($listing.Key).json`">json</a></td></tr>")
         }
         [void]$b.AppendLine('</tbody></table>')
-        [void]$b.AppendLine('<p class="note">Not listed yet: the steps of task sequences, the membership rules of collections, the value of each client setting, maintenance window schedules, discovery method settings. None of these listings has yet been compared with the console on a live site.</p>')
+        [void]$b.AppendLine('<p class="note">Not listed yet: the default client settings, and the content of configuration items and endpoint protection policies beyond their names. None of these listings has yet been compared with the console on a live site.</p>')
         [void]$b.AppendLine("<p class=`"note`">$stamp</p></body></html>")
         $index = Join-Path $folder 'index.html'
         [System.IO.File]::WriteAllText($index, $b.ToString(), $utf8)
