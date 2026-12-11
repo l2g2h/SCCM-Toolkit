@@ -4,6 +4,23 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 **Pull request numbers:** this repository was recreated on 2026-12-10 in Git's standard format (the Maester pack index could not fetch the first one, which used SHA-256). Pull requests 1 to 35 named below and in the documents, and the first two releases, are in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive); numbering started again at 1 here. See `docs/04-maintaining.md`, "Where the early history is".
 
+## Migration work lists: site module 0.21.0 (unreleased, not yet built from a live site)
+
+- `Get-SctMigrationWorkList` and `Export-SctMigrationWorkList`: four lists from the site documentation (applications
+  and packages, collections, policies and settings, task sequences), each row with what the site knows of its use,
+  a suggested route, and an empty "Keep?" column for the customer's teams. Written to `<run folder>\work-lists`
+  (page, workbook, CSV per list) by every run. `docs/19-migration-work-lists.md`, which also points to tools others
+  publish for the packaging work, with a note to read each licence.
+- When the deployments could not be read the lists say "Unknown" and never suggest retiring anything.
+
+## A one-command lab run; listings checked against Microsoft's reference (unreleased)
+
+- `tools/Invoke-SctLabRun.ps1 -Role SiteServer|Client`: runs every read-only piece on the machine and packs the
+  result into one zip. No repair is run. The lab test plan starts with it. Not yet run on a real machine.
+- The class and column names of 21 documentation listings were compared with Microsoft's SMS Provider reference:
+  all matched. `docs/18-site-documentation.md` lists which were checked and which could not be.
+- Device check priorities set by the maintainer: SCT.DEV.024 Low, 025 Medium, 026 Medium.
+
 ## Site documentation, level with a full "list everything" document: site module 0.20.0 (unreleased, not yet read from a live site)
 
 - Eight more listings (43 in all), closing the gap with what a full documentation script covers: site settings, site

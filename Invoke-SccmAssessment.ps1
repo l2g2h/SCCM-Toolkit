@@ -208,6 +208,9 @@ $results | ForEach-Object {
 $documentation = $null
 if ($null -ne $inventory) {
     $documentation = $inventory | Export-SctSiteInventory -Path (Join-Path $folder 'documentation') -Title "${Title}: site documentation"
+    # The migration work lists, built from the same inventory. A fault here must not cost the run.
+    try { $null = $inventory | Get-SctMigrationWorkList | Export-SctMigrationWorkList -Path (Join-Path $folder 'work-lists') }
+    catch { Write-Warning "The migration work lists could not be written: $($_.Exception.Message)" }
 }
 
 $counts = [ordered]@{}
@@ -236,6 +239,9 @@ $lines.Add('')
 $lines.Add('- `assessment.html`: the report to read or send')
 $lines.Add('- `results.json`: for `Import-SctResult` and `Compare-SctResult`')
 $lines.Add('- `results.csv`: the same rows for Excel')
+if (Test-Path -LiteralPath (Join-Path (Join-Path $folder 'work-lists') 'work-lists.html')) {
+    $lines.Add('- `work-lists\work-lists.html` and `work-lists.xlsx`: four migration work lists (applications, collections, policies, task sequences) with a suggested route per row and a "Keep?" column for the customer''s teams.')
+}
 if ($documentation) {
     $lines.Add('- `documentation\index.html`: the site documentation, object by object (applications, collections, updates, the site itself), with a CSV and a JSON file per listing in `documentation\data`')
 }

@@ -6,6 +6,36 @@ out what does not work.
 
 Keep every output file out of this repository: results name servers, accounts and the site code.
 
+## The short way: one paste per machine
+
+`tools/Invoke-SctLabRun.ps1` runs every read-only piece and packs the result into one zip on the desktop. It runs
+no repair and changes nothing. A step that fails is listed in `steps.txt` inside the zip and the run goes on.
+Sections A to C below stay as the long form and for the repair tests, which are done by hand.
+
+On the site server VM, PowerShell as administrator:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+$v = 'SCCM-Toolkit-v20'
+$zip = "$env:TEMP\$v.zip"
+Invoke-WebRequest https://github.com/l2g2h/SCCM-Toolkit/archive/refs/heads/main.zip -OutFile $zip
+Expand-Archive $zip -DestinationPath "$env:TEMP\$v-unpack" -Force
+Move-Item "$env:TEMP\$v-unpack\SCCM-Toolkit-main" "C:\$v"
+Remove-Item $zip, "$env:TEMP\$v-unpack" -Recurse -Force
+& "C:\$v\tools\Invoke-SctLabRun.ps1" -Role SiteServer
+```
+
+On the client VM, the same block with the last line changed to:
+
+```powershell
+& "C:\$v\tools\Invoke-SctLabRun.ps1" -Role Client
+```
+
+Each prints the path of a zip on the desktop (`sccm-toolkit-lab-siteserver-<time>.zip`,
+`sccm-toolkit-lab-client-<time>.zip`). Hand the two zips over privately (they name servers, accounts and
+software; never GitHub), then delete them: `Remove-Item "$env:USERPROFILE\Desktop\sccm-toolkit-lab-*.zip"`.
+Not yet run on a real machine.
+
 ## A. On the site server VM (site module)
 
 PowerShell as administrator.
