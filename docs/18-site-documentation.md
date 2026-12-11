@@ -38,10 +38,10 @@ It is read-only: one `SELECT` per listing through the module's single reader, pl
 | File | What it holds |
 |---|---|
 | `index.html` | The front page: every listing, its row count, whether it could be read, why it matters for a migration |
-| `rebuild-in-intune.html` | Applications with deployment types and detection, packages and programs, task sequences and their steps, scripts, baselines, configuration policies, antimalware policies, boot images, operating system images, driver packages |
-| `who-gets-what.html` | Collections, their membership rules and maintenance windows, deployments, client settings and the values of custom ones |
-| `windows-updates.html` | Synchronization, products and classifications, update groups, deployment packages, automatic deployment rules and servicing plans, third-party catalogs |
-| `the-site.html` | Sites, site system roles, distribution points, boundaries, boundary groups, discovery method settings, administrators, security roles, maintenance tasks, updates and servicing history, forests |
+| `rebuild-in-intune.html` | Applications with deployment types and detection, packages and programs, task sequences and their steps, scripts, configuration items, baselines, configuration policies, antimalware policies, boot images, operating system images, driver packages |
+| `who-gets-what.html` | Collections, their membership rules and maintenance windows, deployments, client settings and every value of the default and custom ones |
+| `windows-updates.html` | Synchronization, software update point settings, products and classifications, update groups, deployment packages, automatic deployment rules and servicing plans, third-party catalogs |
+| `the-site.html` | Sites, site settings, site features, cloud services, tenants and app registrations, site system roles and every setting of each, site-wide client settings (client push), distribution points, boundaries, boundary groups, discovery method settings, administrators, security roles, maintenance tasks, updates and servicing history, forests |
 | `data\<listing>.csv` | The columns shown on the page, for Excel: the work lists |
 | `data\<listing>.json` | Every property the site returned for that listing |
 | `site-inventory.json` | The whole inventory in one file |
@@ -61,9 +61,30 @@ Five listings fetch each object in full, one extra read per object: applications
 
 An object that cannot be read in full gives one row that says so; the listing goes on.
 
-## Not listed yet
+## As one Excel workbook
 
-The default client settings (only custom client settings have their values listed); the content of configuration items and of firewall and other endpoint protection policies beyond their names. Roadmap item 15 in [07-status-and-roadmap.md](07-status-and-roadmap.md).
+Every run also writes `site-data.xlsx` into the documentation folder: a contents sheet, then one sheet per listing with **every property** the site returned (the same data as the `.json` files, flat). It is written without Excel being installed. Numbers are numbers; everything else is text, so Excel does not turn a version or an Id into a date. Long sheet names are cut to Excel's 31 characters; the contents sheet gives the full titles.
+
+## As a Word document
+
+```powershell
+Import-Module .\src\SccmToolkit.Word\SccmToolkit.Word.psd1
+Export-SctSiteWordDocument -InventoryPath .\Output\<run>\documentation -Path '.\Site documentation.docx' -PreparedFor 'Contoso'
+```
+
+One chapter per group, one table per listing, with a table up front of what was read, what was empty and what could not be read. A listing longer than 200 rows is cut there (maintainer's choice, 2026-12-10: cut by default, the full data stays in the workbook and the data files) and the document names the data file that holds the rest (`-MaxRows 0` for no limit; `-Group` for some chapters only). `Export-SccmReportSet.ps1` writes it as `Site documentation.docx` when the run's `documentation` folder sits beside the results file. The site is not contacted: the document is written from `site-inventory.json`. Not yet opened in Microsoft Word.
+
+## Secrets are never kept
+
+A property whose name contains `password`, `secret`, `credential` or `privatekey` is never written, on a page or in a data file: only "(set, not shown)" or "(not set)". The app registrations listing asks the site for three named fields only (ID, client app or not, when the secret expires). Command lines of programs and task sequence steps are shown as stored, and those can carry keys: treat the output as confidential.
+
+## Not listed
+
+- The content of configuration items and of configuration and endpoint protection policies (firewall, exploit guard, application control, Windows Update for Business and the like) beyond their names. They are all in the "Configuration policies" listing by name.
+- The hardware and operating system of each site server: the SMS Provider does not hold them.
+- Accounts as a list of their own: the assessment's account checks name them; no password is ever read.
+
+Roadmap item 15 in [07-status-and-roadmap.md](07-status-and-roadmap.md).
 
 ## How to add or correct a listing
 

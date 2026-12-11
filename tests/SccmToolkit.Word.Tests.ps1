@@ -117,3 +117,55 @@ Describe 'Export-SctWordReport -WhatToDo' {
         (Read-TestDocx -File $plain) | Should -Not -Match 'What to do'
     }
 }
+
+Describe 'Export-SctSiteWordDocument' {
+    BeforeAll {
+        function script:Get-DocumentText {
+            param([string] $File)
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($File)
+            try {
+                $reader = New-Object System.IO.StreamReader(($zip.Entries | Where-Object { $_.FullName -eq 'word/document.xml' }).Open())
+                try { $reader.ReadToEnd() } finally { $reader.Dispose() }
+            }
+            finally { $zip.Dispose() }
+        }
+        $many = @(1..5 | ForEach-Object { [pscustomobject]@{ Name = "Collection $_"; MemberCount = $_ } })
+        $script:Inventory = [pscustomobject]@{
+            Tool = 'SccmToolkit'; Version = '0.20.0'; SiteCode = 'CON'; ReadAt = '2026-12-10 09:00'
+            Listings = @(
+                [pscustomobject]@{ Key = 'collections'; Group = 'Assign'; Title = 'Collections'; Why = 'Who is targeted.'; Status = 'Read'; Note = ''
+                    Columns = @([pscustomobject]@{ Property = 'Name'; Heading = 'Collection' }, [pscustomobject]@{ Property = 'MemberCount'; Heading = 'Members' }); Rows = $many; Data = $many }
+                [pscustomobject]@{ Key = 'scripts'; Group = 'Rebuild'; Title = 'Scripts'; Why = ''; Status = 'Empty'; Note = ''; Columns = @(); Rows = @(); Data = @() }
+                [pscustomobject]@{ Key = 'site-features'; Group = 'Site'; Title = 'Site features'; Why = ''; Status = 'NotRead'; Note = 'Invalid class'; Columns = @(); Rows = @(); Data = @() }
+            )
+        }
+    }
+    It 'writes a document with a table per listing, and says so when a listing is empty or could not be read' {
+        $path = Export-SctSiteWordDocument -Inventory $script:Inventory -Path (Join-Path $TestDrive 'site.docx') -PreparedFor 'Contoso'
+        Test-Path $path | Should -BeTrue
+        $text = Get-DocumentText -File $path
+        $text | Should -Match 'Collection 5'
+        $text | Should -Match 'Nothing found\.'
+        $text | Should -Match 'Could not be read: Invalid class'
+        $text | Should -Match 'Site CON'
+    }
+    It 'cuts a long listing at -MaxRows and names the data file that holds the rest' {
+        $text = Get-DocumentText -File (Export-SctSiteWordDocument -Inventory $script:Inventory -Path (Join-Path $TestDrive 'cut.docx') -MaxRows 2)
+        $text | Should -Match 'Collection 2'
+        $text | Should -Not -Match 'Collection 3'
+        $text | Should -Match 'The first 2 of 5 rows are shown'
+        $text | Should -Match 'collections\.csv'
+    }
+    It 'reads the inventory file of a run, given the file or its folder, and can keep to one group' {
+        $folder = Join-Path $TestDrive 'documentation'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        $script:Inventory | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $folder 'site-inventory.json') -Encoding UTF8
+        $text = Get-DocumentText -File (Export-SctSiteWordDocument -InventoryPath $folder -Path (Join-Path $TestDrive 'folder.docx') -Group Assign)
+        $text | Should -Match 'Collection 1'
+        $text | Should -Not -Match 'Site features'
+    }
+    It 'stops with a plain message when there is no inventory' {
+        { Export-SctSiteWordDocument -InventoryPath (Join-Path $TestDrive 'nothing') -Path (Join-Path $TestDrive 'no.docx') } | Should -Throw '*No site inventory*'
+    }
+}

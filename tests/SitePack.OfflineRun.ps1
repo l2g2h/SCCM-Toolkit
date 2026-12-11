@@ -79,6 +79,9 @@ try {
     $empty = @($empty | Where-Object { "$($_.Id)" -match '^MP\.CMMIG\.9\d+$' })
     $notInvestigate = @($empty | Where-Object { "$($_.Result)" -ne 'Investigate' })
     if ($notInvestigate.Count -gt 0) { throw "With no results file, $($notInvestigate.Count) rows did not end as Investigate (first: $($notInvestigate[0].Id) = $($notInvestigate[0].Result))." }
+    # Privacy: the full path of the missing file must not be in any result (it can hold a Windows user name).
+    $leak = @($empty | Where-Object { ($_ | ConvertTo-Json -Depth 4 -Compress).Replace('\\', '\').Replace('\/', '/').Contains($work) })
+    if ($leak.Count -gt 0) { throw "With no results file, $($leak.Count) rows carry the full path of the run folder (first: $($leak[0].Id))." }
     'Site pack offline run: OK'
 }
 finally {

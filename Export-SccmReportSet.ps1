@@ -213,6 +213,13 @@ if (-not $NoWord) {
     if ($Scenario -eq 'CoManagement' -and $PackResultPath) { $word['PackResultPath'] = $PackResultPath }
     Export-SctWordReport @word | Out-Null
     $files.Add([pscustomobject]@{ File = 'Assessment.docx'; Text = 'Word document'; About = 'The assessment as one document to hand over.' })
+    # The site documentation as Word, when the run that wrote the results also wrote its documentation folder.
+    $inventoryFile = Join-Path (Join-Path (Split-Path -Parent $ResultPath) 'documentation') 'site-inventory.json'
+    if (Test-Path -LiteralPath $inventoryFile) {
+        Export-SctSiteWordDocument -InventoryPath $inventoryFile -Path (Join-Path $Path 'Site documentation.docx') -Title "${Title}: site documentation" -PreparedFor $PreparedFor -PreparedBy $PreparedBy | Out-Null
+        $files.Add([pscustomobject]@{ File = 'Site documentation.docx'; Text = 'Site documentation (Word)'; About = 'Every listing of the site documentation as one document; long listings are cut at 200 rows and point to the data files.' })
+    }
+    else { Write-Step '      no documentation folder beside the results: the Word site documentation is left out' }
 }
 else { Write-Step '      skipped: -NoWord' }
 

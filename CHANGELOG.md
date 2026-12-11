@@ -4,7 +4,34 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 **Pull request numbers:** this repository was recreated on 2026-12-10 in Git's standard format (the Maester pack index could not fetch the first one, which used SHA-256). Pull requests 1 to 35 named below and in the documents, and the first two releases, are in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive); numbering started again at 1 here. See `docs/04-maintaining.md`, "Where the early history is".
 
-## Site documentation, the detail listings: site module 0.19.0 (unreleased, not yet read from a live site)
+## Site documentation, level with a full "list everything" document: site module 0.20.0 (unreleased, not yet read from a live site)
+
+- Eight more listings (43 in all), closing the gap with what a full documentation script covers: site settings, site
+  features, cloud services with tenants and app registrations, every setting of every site system role, site-wide
+  client settings (client push among them), software update point settings, configuration items, and the default
+  client settings next to the custom ones.
+- **Secrets are never kept.** A property whose name suggests a secret is written as "(set, not shown)" or "(not
+  set)" on the pages and in the data files; a test checks it. The app registrations listing asks for three named
+  fields only.
+- Not listed, on purpose or by limit: the content of configuration items and policies beyond their names; the
+  hardware of site servers; accounts as a list of their own.
+- **The site documentation as a Word document** (Word module 0.4.0): `Export-SctSiteWordDocument`, written from
+  the saved inventory, one chapter per group and one table per listing; long listings are cut at `-MaxRows` (200)
+  and point to the data files. `Export-SccmReportSet.ps1` writes it when the documentation folder is there.
+- **The raw data as one Excel workbook:** every run writes `documentation\site-data.xlsx`, a sheet per listing with
+  every property, written without Excel.
+- **Device module 0.5.0** (maintainer's choices, 2026-12-10): check SCT.DEV.024 (the client's local database error
+  log) with the repair `ClientDatabase` (refuses before deleting anything when `ccmsetup.exe` cannot be found);
+  `RestartMessage` (asks the signed-in user, never restarts); `RestartCountdown` (Windows restarts by itself; needs
+  to be named AND `RestartCountdownMinutes` set above 0 on purpose); SCT.DEV.025 (KB numbers you name as required)
+  with the repair `RequiredUpdate` (installs from one folder, never restarts); SCT.DEV.026 (Windows build against a
+  minimum per version, report only). 26 checks, 11 repairs, 8 changes. None of it has run on a real device.
+- **Privacy fix in the Maester pack (0.5.5):** when the site results file is missing or unreadable, the imported
+  site tests no longer write its full path into their result (a path under `C:\Users\<name>` carried a Windows
+  user name into results files and reports). They show the path relative to the run folder, or the last folder
+  and the file name. The opening words "This test could not run" are unchanged.
+
+## Site documentation, the detail listings: site module 0.19.0 (not yet read from a live site)
 
 - Five more listings (35 in all): collection membership rules, maintenance windows, task sequence steps (groups and
   steps in order), the values of custom client settings, and discovery method settings.

@@ -4407,6 +4407,9 @@ $script:SctInventoryTable = @(
     @{ Key = 'configuration-policies'; Group = 'Rebuild'; Title = 'Configuration policies'; Query = 'SELECT * FROM SMS_ConfigurationPolicy'; Sort = 'LocalizedDisplayName'
         Why = 'Settings policies made in the console (for example co-management, Windows Hello, BitLocker, firewall). Each needs its Intune counterpart.'
         Fields = @('LocalizedDisplayName', 'Policy', 'LocalizedDescription', 'Description', 'IsAssigned', 'Deployed', 'DateLastModified', 'Last changed') }
+    @{ Key = 'configuration-items'; Group = 'Rebuild'; Title = 'Configuration items'; Query = 'SELECT * FROM SMS_ConfigurationItemLatest WHERE CIType_ID IN (3, 4, 5)'; Sort = 'LocalizedDisplayName'
+        Why = 'The settings and scripts that baselines evaluate; each needs a compliance setting, a settings catalog entry or a Remediation.'
+        Fields = @('LocalizedDisplayName', 'Configuration item', 'CIType_ID', 'Kind (number)', 'CIVersion', 'Version', 'IsEnabled', 'Enabled', 'InUse', 'In use', 'DateLastModified', 'Last changed', 'LastModifiedBy', 'Changed by') }
     @{ Key = 'antimalware'; Group = 'Rebuild'; Title = 'Antimalware policies'; Query = 'SELECT * FROM SMS_AntimalwareSettings'; Sort = 'Priority'
         Why = 'Each becomes a Microsoft Defender Antivirus policy in Intune endpoint security.'
         Fields = @('Name', 'Policy', 'Description', 'Description', 'Priority', 'Priority', 'AssignmentCount', 'Deployments') }
@@ -4435,13 +4438,16 @@ $script:SctInventoryTable = @(
     @{ Key = 'client-settings'; Group = 'Assign'; Title = 'Client settings'; Query = 'SELECT * FROM SMS_ClientSettings'; Sort = 'Priority'
         Why = 'Custom client settings show what the organisation changed from the defaults. Their values are in the next listing.'
         Fields = @('Name', 'Client settings', 'Description', 'Description', 'Type', 'Type (0 default, 1 device, 2 user)', 'Priority', 'Priority', 'Enabled', 'Enabled', 'AssignmentCount', 'Deployments') }
-    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (custom client settings)'; Special = 'ClientSettingValues'
-        Why = 'Every value set in a custom client settings object: what to carry into Intune policy. The default client settings are not listed.'
+    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (default and custom)'; Special = 'ClientSettingValues'
+        Why = 'Every value of the default client settings and of each custom client settings object: what to carry into Intune policy.'
         Fields = @('ClientSettings', 'Client settings', 'Agent', 'Area', 'Setting', 'Setting', 'Value', 'Value') }
     # --- Windows updates
     @{ Key = 'update-sync'; Group = 'Updates'; Title = 'Software update point synchronization'; Query = 'SELECT * FROM SMS_SUPSyncStatus'; Sort = 'WSUSServerName'
         Why = 'Whether the site still synchronizes updates, and when it last did.'
         Fields = @('WSUSServerName', 'Server', 'SiteCode', 'Site', 'LastSyncState', 'Last state', 'LastSyncErrorCode', 'Last error', 'LastSuccessfulSyncTime', 'Last success') }
+    @{ Key = 'update-point-settings'; Group = 'Updates'; Title = 'Software update point settings'; Special = 'UpdatePointSettings'
+        Why = 'How the software update point is configured (synchronization source and schedule, supersedence, languages, WSUS clean-up), as the site stores it.'
+        Fields = @('Item', 'Component', 'SiteCode', 'Site', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
     @{ Key = 'update-categories'; Group = 'Updates'; Title = 'Products and classifications synchronized'; Query = 'SELECT * FROM SMS_UpdateCategoryInstance WHERE IsSubscribed = 1'; Sort = 'LocalizedCategoryInstanceName'
         Why = 'What the site patches today: the scope to cover with update rings, feature and driver policies or Windows Autopatch.'
         Fields = @('LocalizedCategoryInstanceName', 'Name', 'CategoryTypeName', 'Kind') }
@@ -4461,9 +4467,30 @@ $script:SctInventoryTable = @(
     @{ Key = 'sites'; Group = 'Site'; Title = 'Sites'; Query = 'SELECT * FROM SMS_Site'; Sort = 'SiteCode'
         Why = 'The hierarchy to retire, in order: secondary sites, then primaries, then a central administration site.'
         Fields = @('SiteCode', 'Site', 'SiteName', 'Name', 'Type', 'Type (1 secondary, 2 primary, 4 central)', 'ReportingSiteCode', 'Reports to', 'Version', 'Version', 'BuildNumber', 'Build', 'ServerName', 'Server', 'InstallDir', 'Installed in') }
+    @{ Key = 'site-definition'; Group = 'Site'; Title = 'Site settings'; Special = 'SiteDefinition'
+        Why = 'The settings of the site itself, as the site stores them (communication, signing, wake-up, alerts and more).'
+        Fields = @('Item', 'Site', 'SiteCode', 'Site code', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
+    @{ Key = 'site-features'; Group = 'Site'; Title = 'Site features'; Query = 'SELECT * FROM SMS_CM_UpdateFeatures'; Sort = 'Name'
+        Why = 'Optional and pre-release features and whether each is switched on.'
+        Fields = @('Name', 'Feature', 'Status', 'Status (number)', 'FeatureType', 'Type (number)', 'Exposed', 'Shown') }
+    @{ Key = 'cloud-services'; Group = 'Site'; Title = 'Cloud services'; Query = 'SELECT * FROM SMS_Azure_CloudService'; Sort = 'Name'
+        Why = 'The Azure services the site is connected to (cloud management, cloud attach, discovery). Each has a tenant-side registration to remove at the end.'
+        Fields = @('Name', 'Service', 'ServiceType', 'Type (number)', 'Description', 'Description', 'TenantID', 'Tenant') }
+    @{ Key = 'cloud-tenants'; Group = 'Site'; Title = 'Microsoft Entra tenants known to the site'; Query = 'SELECT ID, Name, TenantID FROM SMS_AAD_Tenant_Ex'; Sort = 'Name'
+        Why = 'Which tenant the site is attached to.'
+        Fields = @('Name', 'Tenant name', 'TenantID', 'Tenant ID') }
+    @{ Key = 'cloud-apps'; Group = 'Site'; Title = 'Microsoft Entra app registrations used by the site'; Query = 'SELECT ID, IsClientApp, SecretKeyExpiry FROM SMS_AAD_Application_Ex'; Sort = 'SecretKeyExpiry'
+        Why = 'The app registrations behind cloud attach and the cloud management gateway, and when each secret expires. Only these three fields are read; no secret is.'
+        Fields = @('ID', 'ID', 'IsClientApp', 'Client app', 'SecretKeyExpiry', 'Secret expires') }
     @{ Key = 'site-system-roles'; Group = 'Site'; Title = 'Site system roles'; Query = 'SELECT * FROM SMS_SystemResourceList'; Sort = 'ServerName'
         Why = 'Every role on every server: the list to remove one by one at decommission.'
         Fields = @('ServerName', 'Server', 'RoleName', 'Role', 'SiteCode', 'Site') }
+    @{ Key = 'site-system-role-settings'; Group = 'Site'; Title = 'Site system role settings'; Special = 'RoleSettings'
+        Why = 'Every setting of every role on every server (management points, distribution points, software update points and the rest), as the site stores them.'
+        Fields = @('Item', 'Role and server', 'SiteCode', 'Site', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
+    @{ Key = 'client-component-settings'; Group = 'Site'; Title = 'Site-wide client settings (client push and client components)'; Special = 'ClientConfig'
+        Why = 'Client push installation and the other site-wide client components, as the site stores them: what to switch off as devices move.'
+        Fields = @('Item', 'Component', 'SiteCode', 'Site', 'Setting', 'Setting', 'Value', 'Number', 'Value1', 'Text', 'Value2', 'More') }
     @{ Key = 'distribution-points'; Group = 'Site'; Title = 'Distribution points'; Query = 'SELECT * FROM SMS_DistributionPointInfo'; Sort = 'ServerName'
         Why = 'Content servers and what each still does (PXE, pull, cloud).'
         Fields = @('ServerName', 'Server', 'SiteCode', 'Site', 'IsPXE', 'PXE', 'PXEPassword', 'PXE password set', 'IsPullDP', 'Pull', 'IsPeerDP', 'Client peer', 'IsMulticast', 'Multicast', 'Description', 'Description') }
@@ -4524,6 +4551,15 @@ function Get-SctInventoryDetail {
       TaskSequenceSteps   one row per group and step of every task sequence, in order
       ClientSettingValues one row per setting value of every custom client settings object
       Discovery           one row per property of every discovery method (no second read: one query)
+      UpdatePointSettings one row per property of the software update point components (WSUS configuration
+                          and synchronization: products are in another listing)
+      ClientConfig        one row per property of the site-wide client components, client push among them
+      RoleSettings        one row per property of every site system role on every server
+      SiteDefinition      one row per property of the site definition
+
+    The last four are, like Discovery, the property lists the site keeps in its site control data (classes
+    SMS_SCI_Component, SMS_SCI_ClientConfig, SMS_SCI_SysResUse, SMS_SCI_SiteDefinition): one query each, every
+    property as the site stores it, not interpreted. ClientSettingValues also reads the default client settings.
 
     One extra read per collection, task sequence or client settings object (Get-SctFullObject). An object that
     cannot be read in full gives one row that says so, and the others go on.
@@ -4534,7 +4570,7 @@ function Get-SctInventoryDetail {
     #>
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory = $true)][ValidateSet('CollectionRules', 'MaintenanceWindows', 'TaskSequenceSteps', 'ClientSettingValues', 'Discovery')][string] $Kind,
+        [Parameter(Mandatory = $true)][ValidateSet('CollectionRules', 'MaintenanceWindows', 'TaskSequenceSteps', 'ClientSettingValues', 'Discovery', 'UpdatePointSettings', 'ClientConfig', 'RoleSettings', 'SiteDefinition')][string] $Kind,
         [string] $SiteCode, [string] $SiteServer = 'localhost', $CimSession
     )
     $read = @{ SiteCode = $SiteCode; SiteServer = $SiteServer; CimSession = $CimSession }
@@ -4615,8 +4651,16 @@ function Get-SctInventoryDetail {
             }
         }
         'ClientSettingValues' {
-            foreach ($settings in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettings' | Sort-Object Priority)) {
-                try { $agents = @((Get-SctFullObject -Object $settings).AgentConfigurations) }
+            # The default client settings are an object of their own; a site that does not offer the class
+            # gives one row that says so.
+            $allSettings = New-Object System.Collections.Generic.List[object]
+            try { foreach ($default in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettingsDefault')) { if ($null -ne $default) { $allSettings.Add([pscustomobject]@{ Name = 'Default Client Settings'; Priority = 10001; Source = $default }) } } }
+            catch { [pscustomobject]@{ ClientSettings = 'Default Client Settings'; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message } }
+            foreach ($custom in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettings' | Sort-Object Priority)) { if ($null -ne $custom) { $allSettings.Add([pscustomobject]@{ Name = $custom.Name; Priority = $custom.Priority; Source = $custom }) } }
+            foreach ($wrapped in $allSettings) {
+                $settings = [pscustomobject]@{ Name = $wrapped.Name }
+                $source = $wrapped.Source
+                try { $agents = @((Get-SctFullObject -Object $source).AgentConfigurations) }
                 catch { [pscustomobject]@{ ClientSettings = $settings.Name; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message }; continue }
                 foreach ($agent in $agents) {
                     if ($null -eq $agent) { continue }
@@ -4629,7 +4673,9 @@ function Get-SctInventoryDetail {
                         if ($name -in @('AgentID', 'RuleClass')) { continue }
                         $setting = $agent.$name
                         if ($null -eq $setting) { continue }
-                        [pscustomobject]@{ ClientSettings = $settings.Name; Agent = ($agentName -replace '^SMS_', ''); Setting = $name; Value = (ConvertTo-SctInventoryValue -Value $setting) }
+                        $shown = ConvertTo-SctInventoryValue -Value $setting
+                        if ($name -match 'password|secret|credential') { $shown = '(not shown)' }
+                        [pscustomobject]@{ ClientSettings = $settings.Name; Agent = ($agentName -replace '^SMS_', ''); Setting = $name; Value = $shown }
                     }
                 }
             }
@@ -4644,6 +4690,39 @@ function Get-SctInventoryDetail {
                 foreach ($list in @(& $value $component 'PropLists')) {
                     if ($null -eq $list) { continue }
                     [pscustomobject]@{ Method = $component.ComponentName; SiteCode = $component.SiteCode; Setting = [string](& $value $list 'PropertyListName'); Value = $null; Value1 = (@(& $value $list 'Values') -join '; '); Value2 = '' }
+                }
+            }
+        }
+        { $_ -in @('UpdatePointSettings', 'ClientConfig', 'RoleSettings', 'SiteDefinition') } {
+            # The same shape for all four: Item (what the properties belong to), then one row per property.
+            # A property whose name suggests a secret is listed without its values.
+            $items = @()
+            if ($Kind -eq 'UpdatePointSettings') { $items = @(Get-SctCimData @read -Query 'SELECT SiteCode, ComponentName, Props, PropLists FROM SMS_SCI_Component' | Where-Object { [string]$_.ComponentName -match 'WSUS' } | Sort-Object ComponentName) }
+            elseif ($Kind -eq 'ClientConfig') { $items = @(Get-SctCimData @read -Query 'SELECT * FROM SMS_SCI_ClientConfig') }
+            elseif ($Kind -eq 'RoleSettings') { $items = @(Get-SctCimData @read -Query 'SELECT * FROM SMS_SCI_SysResUse') }
+            else { $items = @(Get-SctCimData @read -Query 'SELECT * FROM SMS_SCI_SiteDefinition') }
+            foreach ($item in $items) {
+                if ($null -eq $item) { continue }
+                $label = ''
+                if ($Kind -eq 'RoleSettings') {
+                    $server = [string](& $value $item 'NetworkOSPath')
+                    $label = ("$(& $value $item 'RoleName') on $($server.TrimStart('\\'))").Trim()
+                }
+                else { foreach ($name in @('ComponentName', 'ClientComponentName', 'ItemName', 'SiteName', 'SiteCode')) { $label = [string](& $value $item $name); if ($label) { break } } }
+                foreach ($prop in @(& $value $item 'Props')) {
+                    if ($null -eq $prop) { continue }
+                    $setting = [string](& $value $prop 'PropertyName')
+                    $secret = ($setting -match 'password|secret|\bkey\b|credential')
+                    [pscustomobject]@{
+                        Item = $label; SiteCode = [string](& $value $item 'SiteCode'); Setting = $setting
+                        Value = $(if ($secret) { $null } else { & $value $prop 'Value' })
+                        Value1 = $(if ($secret) { '(not shown)' } else { [string](& $value $prop 'Value1') })
+                        Value2 = $(if ($secret) { '' } else { [string](& $value $prop 'Value2') })
+                    }
+                }
+                foreach ($list in @(& $value $item 'PropLists')) {
+                    if ($null -eq $list) { continue }
+                    [pscustomobject]@{ Item = $label; SiteCode = [string](& $value $item 'SiteCode'); Setting = [string](& $value $list 'PropertyListName'); Value = $null; Value1 = (@(& $value $list 'Values') -join '; '); Value2 = '' }
                 }
             }
         }
@@ -4687,12 +4766,17 @@ function Get-SctSiteInventory {
     (why it matters for a migration), Status (Read, Empty or NotRead), Note, Columns (heading and property of the
     fields shown on the page), Rows (those fields) and Data (every property the site returned, for the data file).
 
+    SECRETS: a property whose name contains password, secret, credential or privatekey is never kept, on the page
+    or in the data file; only "(set, not shown)" or "(not set)" is. The app registrations listing asks the site
+    for three named fields only.
+
     WHEN A READ FAILS the listing has Status NotRead and the reason in Note; the others still run. A field whose
     property the site does not have stays empty and is named in Note, so a wrong property name is visible, not hidden.
 
     NOT VERIFIED: no listing has been read on a live site by this toolkit yet (docs/07, item 15).
-    NOT LISTED YET: the default client settings, the content of configuration items and of endpoint protection
-    policies other than their names.
+    NOT LISTED: the content of configuration items and of configuration and endpoint protection policies beyond
+    their names; the hardware and operating system of each site server (not held by the SMS Provider); the
+    passwords of accounts (never read).
     .PARAMETER SiteCode
     Three-character site code. Found automatically when left out.
     .PARAMETER SiteServer
@@ -4740,7 +4824,7 @@ function Get-SctSiteInventory {
         try {
             if ($entry.ContainsKey('Special') -and $entry.Special -ne 'Applications') {
                 # Listings that fetch each object in full (one extra read per object), or build their own rows.
-                if ($SkipObjectDetail -and $entry.Special -ne 'Discovery') { continue }
+                if ($SkipObjectDetail -and $entry.Special -in @('CollectionRules', 'MaintenanceWindows', 'TaskSequenceSteps', 'ClientSettingValues')) { continue }
                 $objects = @(Get-SctInventoryDetail -Kind $entry.Special -SiteCode $SiteCode -SiteServer $SiteServer -CimSession $CimSession)
             }
             elseif ($entry.ContainsKey('Special') -and $entry.Special -eq 'Applications') {
@@ -4766,7 +4850,14 @@ function Get-SctSiteInventory {
             $names = @()
             if ($null -ne $object.PSObject.Properties['CimInstanceProperties']) { $names = @($object.CimInstanceProperties | ForEach-Object { $_.Name }) }
             else { $names = @($object.PSObject.Properties | Where-Object { $_.MemberType -in @('NoteProperty', 'Property') } | ForEach-Object { $_.Name }) }
-            foreach ($name in $names) { $all[$name] = ConvertTo-SctInventoryValue -Value $object.$name }
+            foreach ($name in $names) {
+                # A property whose name suggests a secret is never kept: only whether it holds anything.
+                if ($name -match 'password|secret|credential|privatekey') {
+                    $held = $object.$name
+                    $all[$name] = $(if ($null -eq $held -or "$held" -eq '') { '(not set)' } else { '(set, not shown)' })
+                }
+                else { $all[$name] = ConvertTo-SctInventoryValue -Value $object.$name }
+            }
             $data.Add([pscustomobject]$all)
             $row = [ordered]@{}
             foreach ($column in $columns) {
@@ -4793,6 +4884,108 @@ function Get-SctSiteInventory {
     }
 }
 
+function Export-SctWorkbook {
+    <#
+    .SYNOPSIS
+    Writes a plain Excel workbook (.xlsx) with one sheet per table. Internal; needs no Excel and no other module.
+    .DESCRIPTION
+    Each sheet is given as @{ Name = <text>; Header = <names>; Row = <list of lists of values> }. The first row of
+    a sheet is the header, in bold and frozen. Numbers are written as numbers; everything else as text, so Excel
+    never turns a version or an Id into a date or drops leading zeros. A list in a cell is joined with "; ".
+    Sheet names are cut to Excel's 31 characters, stripped of the characters Excel refuses, and made unique.
+    A cell is cut at Excel's limit of 32,767 characters; a sheet at 1,048,575 rows below its header.
+    The file is an Office Open XML package written with .NET's ZipArchive; nothing is sent anywhere.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string] $Path,
+        [Parameter(Mandatory = $true)][object[]] $Sheet
+    )
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    # Characters XML allows; built from numbers so this file stays plain ASCII.
+    $invalid = New-Object System.Text.RegularExpressions.Regex(('[^{0}{1}{2}{3}-{4}{5}-{6}]' -f [char]9, [char]10, [char]13, [char]32, [char]0xD7FF, [char]0xE000, [char]0xFFFD))
+    $text = {
+        param($value)
+        $plain = (@($value) | ForEach-Object { "$_" }) -join '; '
+        if ($plain.Length -gt 32767) { $plain = $plain.Substring(0, 32767) }
+        [System.Security.SecurityElement]::Escape($invalid.Replace($plain, ''))
+    }
+    $culture = [System.Globalization.CultureInfo]::InvariantCulture
+    $names = New-Object System.Collections.Generic.List[string]
+    $parts = New-Object System.Collections.Generic.List[object]
+    foreach ($one in $Sheet) {
+        $sheetName = ("$($one.Name)" -replace '[\\/\?\*\[\]:]', ' ').Trim().Trim("'")
+        if (-not $sheetName) { $sheetName = 'Sheet' }
+        if ($sheetName.Length -gt 31) { $sheetName = $sheetName.Substring(0, 31).Trim() }
+        $base = $sheetName; $n = 2
+        while ($names -contains $sheetName.ToLowerInvariant()) {
+            $suffix = " ($n)"; $n++
+            $sheetName = $base.Substring(0, [math]::Min($base.Length, 31 - $suffix.Length)) + $suffix
+        }
+        $names.Add($sheetName.ToLowerInvariant())
+        $xml = New-Object System.Text.StringBuilder
+        [void]$xml.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetData><row>')
+        foreach ($heading in @($one.Header)) { [void]$xml.Append('<c t="inlineStr" s="1"><is><t xml:space="preserve">').Append((& $text $heading)).Append('</t></is></c>') }
+        [void]$xml.Append('</row>')
+        $written = 0
+        foreach ($line in @($one.Row)) {
+            if ($written -ge 1048575) { break }
+            [void]$xml.Append('<row>')
+            foreach ($cell in @($line)) {
+                if ($cell -is [int] -or $cell -is [long] -or $cell -is [double] -or $cell -is [decimal] -or $cell -is [uint32] -or $cell -is [uint64]) {
+                    [void]$xml.Append('<c><v>').Append(([System.IConvertible]$cell).ToString($culture)).Append('</v></c>')
+                }
+                elseif ($null -eq $cell -or "$cell" -eq '') { [void]$xml.Append('<c/>') }
+                else { [void]$xml.Append('<c t="inlineStr"><is><t xml:space="preserve">').Append((& $text $cell)).Append('</t></is></c>') }
+            }
+            [void]$xml.Append('</row>')
+            $written++
+        }
+        [void]$xml.Append('</sheetData></worksheet>')
+        $parts.Add([pscustomobject]@{ Name = $sheetName; Xml = $xml.ToString() })
+    }
+    $types = New-Object System.Text.StringBuilder
+    [void]$types.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>')
+    $book = New-Object System.Text.StringBuilder
+    [void]$book.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>')
+    $rels = New-Object System.Text.StringBuilder
+    [void]$rels.Append('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">')
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        $number = $i + 1
+        [void]$types.Append("<Override PartName=`"/xl/worksheets/sheet$number.xml`" ContentType=`"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml`"/>")
+        [void]$book.Append("<sheet name=`"$([System.Security.SecurityElement]::Escape($parts[$i].Name))`" sheetId=`"$number`" r:id=`"rId$number`"/>")
+        [void]$rels.Append("<Relationship Id=`"rId$number`" Type=`"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet`" Target=`"worksheets/sheet$number.xml`"/>")
+    }
+    [void]$types.Append('</Types>')
+    [void]$book.Append('</sheets></workbook>')
+    [void]$rels.Append("<Relationship Id=`"rId$($parts.Count + 1)`" Type=`"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles`" Target=`"styles.xml`"/></Relationships>")
+    $styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+    $root = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'
+    $entries = New-Object System.Collections.Generic.List[object]
+    $entries.Add(@('[Content_Types].xml', $types.ToString()))
+    $entries.Add(@('_rels/.rels', $root))
+    $entries.Add(@('xl/workbook.xml', $book.ToString()))
+    $entries.Add(@('xl/_rels/workbook.xml.rels', $rels.ToString()))
+    $entries.Add(@('xl/styles.xml', $styles))
+    for ($i = 0; $i -lt $parts.Count; $i++) { $entries.Add(@("xl/worksheets/sheet$($i + 1).xml", $parts[$i].Xml)) }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $stream = [System.IO.File]::Open($full, [System.IO.FileMode]::Create)
+    try {
+        $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in $entries) {
+                $writer = New-Object System.IO.StreamWriter(($zip.CreateEntry($entry[0])).Open(), $utf8)
+                try { $writer.Write($entry[1]) } finally { $writer.Dispose() }
+            }
+        }
+        finally { $zip.Dispose() }
+    }
+    finally { $stream.Dispose() }
+    $full
+}
+
 function Export-SctSiteInventory {
     <#
     .SYNOPSIS
@@ -4807,6 +5000,8 @@ function Export-SctSiteInventory {
       data\<listing>.csv             the columns shown on the page, for Excel: the work lists of a migration
       data\<listing>.json            EVERY property the site returned for that listing
       site-inventory.json            the whole inventory in one file
+      site-data.xlsx                 the same raw data as one Excel workbook: a contents sheet and a sheet per
+                                     listing with every property (written without Excel; values are text or numbers)
 
     The pages show the fields a person needs to rebuild or decide; nothing read is thrown away, it is in the data
     files (maintainer's choice, 2026-12-10). Pages are self-contained HTML: no scripts, no external files. All text
@@ -4851,6 +5046,31 @@ function Export-SctSiteInventory {
         }
         [System.IO.File]::WriteAllText((Join-Path $folder 'site-inventory.json'), (ConvertTo-Json -InputObject $Inventory -Depth 6), $utf8)
 
+        # The raw data once more as ONE Excel workbook: a contents sheet, then a sheet per listing with every
+        # property the site returned (maintainer's wish, 2026-12-10: the Word document is cut, the data is not).
+        $sheets = New-Object System.Collections.Generic.List[object]
+        $contents = New-Object System.Collections.Generic.List[object]
+        foreach ($listing in $listings) { $contents.Add(@([string]$listing.GroupTitle, [string]$listing.Title, [string]$listing.Key, [string]$listing.Status, @($listing.Data).Count, [string]$listing.Note)) }
+        $sheets.Add(@{ Name = 'Contents'; Header = @('Chapter', 'Listing', 'Sheet', 'State', 'Rows', 'Note'); Row = $contents.ToArray() })
+        foreach ($listing in $listings) {
+            $dataRows = @($listing.Data | Where-Object { $null -ne $_ })
+            $header = New-Object System.Collections.Generic.List[string]
+            foreach ($dataRow in $dataRows) { foreach ($property in $dataRow.PSObject.Properties) { if (-not $header.Contains($property.Name)) { $header.Add($property.Name) } } }
+            if ($header.Count -eq 0) { foreach ($column in @($listing.Columns)) { $header.Add([string]$column.Property) } }
+            $lines = New-Object System.Collections.Generic.List[object]
+            foreach ($dataRow in $dataRows) {
+                $line = New-Object System.Collections.Generic.List[object]
+                foreach ($heading in $header) {
+                    $property = $dataRow.PSObject.Properties[$heading]
+                    if ($null -eq $property) { $line.Add($null) } else { $line.Add($property.Value) }
+                }
+                $lines.Add($line.ToArray())
+            }
+            $sheets.Add(@{ Name = [string]$listing.Key; Header = $header.ToArray(); Row = $lines.ToArray() })
+        }
+        try { [void](Export-SctWorkbook -Path (Join-Path $folder 'site-data.xlsx') -Sheet $sheets.ToArray()); $workbookWritten = $true }
+        catch { $workbookWritten = $false; Write-Warning "The Excel workbook site-data.xlsx could not be written and is left out: $($_.Exception.Message)" }
+
         foreach ($group in @('Rebuild', 'Assign', 'Updates', 'Site')) {
             $inGroup = @($listings | Where-Object { $_.Group -eq $group })
             if ($inGroup.Count -eq 0) { continue }
@@ -4885,20 +5105,21 @@ function Export-SctSiteInventory {
         $b = New-Object System.Text.StringBuilder
         [void]$b.AppendLine("<!DOCTYPE html><html lang=`"en`"><head><meta charset=`"utf-8`"><title>$(& $encode $Title)</title>$style</head><body>")
         [void]$b.AppendLine("<h1>$(& $encode $Title)</h1><p class=`"note`">What is at the site, object by object: the starting point of a migration plan and the record of the site before it changes. The pages show what a person needs to rebuild or decide; every property read is in the data files.</p>")
+        if ($workbookWritten) { [void]$b.AppendLine('<p class="note">All listings as one Excel workbook, with every property: <a href="site-data.xlsx">site-data.xlsx</a>.</p>') }
         [void]$b.AppendLine('<table><thead><tr><th>Group</th><th>Listing</th><th>Rows</th><th>Read</th><th>Why it matters for a migration</th><th>Files</th></tr></thead><tbody>')
         foreach ($listing in $listings) {
             $word = @{ Read = 'Read'; Empty = 'None at this site'; NotRead = 'Could not be read' }[[string]$listing.Status]
             [void]$b.AppendLine("<tr><td><a href=`"$($pageName[$listing.Group])`">$(& $encode $listing.GroupTitle)</a></td><td><a href=`"$($pageName[$listing.Group])#$($listing.Key)`">$(& $encode $listing.Title)</a></td><td>$($listing.Rows.Count)</td><td class=`"$($listing.Status)`">$(& $encode $word)</td><td>$(& $encode $listing.Why)</td><td><a href=`"data/$($listing.Key).csv`">csv</a> <a href=`"data/$($listing.Key).json`">json</a></td></tr>")
         }
         [void]$b.AppendLine('</tbody></table>')
-        [void]$b.AppendLine('<p class="note">Not listed yet: the default client settings, and the content of configuration items and endpoint protection policies beyond their names. None of these listings has yet been compared with the console on a live site.</p>')
+        [void]$b.AppendLine('<p class="note">Not listed: the content of configuration items and of configuration and endpoint protection policies beyond their names, and the hardware of the site servers. None of these listings has yet been compared with the console on a live site.</p>')
         [void]$b.AppendLine("<p class=`"note`">$stamp</p></body></html>")
         $index = Join-Path $folder 'index.html'
         [System.IO.File]::WriteAllText($index, $b.ToString(), $utf8)
         [pscustomobject]@{
             Folder   = $folder
             Index    = $index
-            Files    = @('index.html') + $files.ToArray() + @('site-inventory.json')
+            Files    = @('index.html') + $files.ToArray() + @('site-inventory.json') + $(if ($workbookWritten) { @('site-data.xlsx') } else { @() })
             Read     = @($listings | Where-Object { $_.Status -eq 'Read' }).Count
             Empty    = @($listings | Where-Object { $_.Status -eq 'Empty' }).Count
             NotRead  = @($listings | Where-Object { $_.Status -eq 'NotRead' }).Count
