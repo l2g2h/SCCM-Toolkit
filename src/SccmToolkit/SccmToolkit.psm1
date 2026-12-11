@@ -4520,6 +4520,279 @@ $script:SctInventoryTable = @(
         Fields = @('ForestFQDN', 'Forest', 'Description', 'Description', 'EnableDiscovery', 'Discovery', 'PublishingStatus', 'Publishing status') }
 )
 
+function Get-SctMigrationWorkList {
+    <#
+    .SYNOPSIS
+    Turns the site documentation into four work lists for a move to Intune: applications, collections, policies
+    and settings, task sequences.
+    .DESCRIPTION
+    Reads nothing from the site: it works on the inventory Get-SctSiteInventory returned (or the saved
+    site-inventory.json read back with ConvertFrom-Json). Each list has one row per thing to deal with, and on
+    every row:
+
+      In use        what the site itself knows: deployed or not, to how many devices, and how many reported success.
+                    The success numbers of an old site are often stale; they are a hint, never a reason to drop
+                    something.
+      Suggested route   a starting point, worded as a suggestion. It is derived from simple rules stated in the
+                    column help below; it is not a decision.
+      Keep?         always empty. The customer's IT (for collections: the identity team) fills it in. The toolkit's
+                    job is the fastest safe cutover; which groups, apps and policies are still wanted, and who
+                    owns and cleans them up afterwards, is theirs to decide (maintainer's rule, 2026-12-11).
+
+    THE RULES BEHIND "SUGGESTED ROUTE"
+      Applications  not deployed, retired or superseded: "Likely retire". An App-V deployment type: Intune has no
+                    App-V app type, so it must be converted. Otherwise: look in the Enterprise App catalog first
+                    when the customer is licensed for Enterprise App Management, then the Microsoft Store app
+                    type, else repackage as a Win32 app. Packages and programs: repackage as a Win32 app, or a
+                    platform script or Remediation when the program only runs a script.
+      Collections   only collections that something is deployed to (or that have a maintenance window). Built-in:
+                    Intune's own "All devices" / "All users". Exactly one query rule and nothing else: a dynamic
+                    Entra group or an Intune filter, which keep working after the site is gone. Anything else
+                    (direct members, include or exclude rules, several rules): collection synchronization to an
+                    assigned Entra group now, so the group exists before the cutover; its members stop changing
+                    when the site goes, so someone must own it afterwards.
+      Policies      a fixed counterpart per kind of object (see the list's Why line).
+      Task sequences  one that applies an operating system: Windows Autopilot replaces the build; its application
+                    steps become required apps. Any other: rebuild as a Win32 app, a script or a Remediation.
+    .PARAMETER Inventory
+    The object from Get-SctSiteInventory, or site-inventory.json read back.
+    .EXAMPLE
+    Get-SctSiteInventory -SiteCode CON | Get-SctMigrationWorkList | Export-SctMigrationWorkList -Path .\work-lists
+    .OUTPUTS
+    One object: Tool, Version, SiteCode, ReadAt, Lists. Each list: Key, Title, Why, Columns (names), Rows, Note.
+    .NOTES
+    A first version (2026-12-11), not yet built from a live site's inventory. A list whose source listing could
+    not be read says so in its Note and is empty; it does not mean the site has none.
+    The synchronization of collections to Entra groups is described at
+    https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/synchronize-collections-aad-group
+    (one-way, into a group of membership type Assigned; the page does not say what becomes of the group when the
+    site is removed).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true, ValueFromPipeline = $true)] $Inventory)
+    process {
+        $listings = @{}
+        foreach ($listing in @($Inventory.Listings)) { if ($null -ne $listing) { $listings[[string]$listing.Key] = $listing } }
+        $rowsOf = {
+            param([string] $key)
+            if (-not $listings.ContainsKey($key)) { return @() }
+            @($listings[$key].Data | Where-Object { $null -ne $_ })
+        }
+        $get = {
+            param($object, [string] $name)
+            if ($null -eq $object) { return $null }
+            $property = $object.PSObject.Properties[$name]
+            if ($null -eq $property) { return $null }
+            $property.Value
+        }
+        $missing = {
+            param([string[]] $keys)
+            $notes = @()
+            foreach ($key in $keys) {
+                if (-not $listings.ContainsKey($key)) { $notes += "The listing '$key' is not in this inventory." }
+                elseif ([string]$listings[$key].Status -eq 'NotRead') { $notes += "The listing '$key' could not be read from the site: $($listings[$key].Note)" }
+            }
+            $notes -join ' '
+        }
+        $deployments = @(& $rowsOf 'deployments')
+        # When the deployments could not be read, "not deployed" is not known: say so instead of suggesting to retire.
+        $deploymentsKnown = ($listings.ContainsKey('deployments') -and [string]$listings['deployments'].Status -ne 'NotRead')
+        $deployedTo = {
+            param([string] $name)
+            $hits = @($deployments | Where-Object { [string](& $get $_ 'SoftwareName') -eq $name -or [string](& $get $_ 'SoftwareName') -like "$name*" })
+            $targeted = 0; $success = 0
+            foreach ($hit in $hits) { $targeted += [int](& $get $hit 'NumberTargeted'); $success += [int](& $get $hit 'NumberSuccess') }
+            [pscustomobject]@{ Count = $hits.Count; Targeted = $targeted; Success = $success; Collections = (@($hits | ForEach-Object { [string](& $get $_ 'CollectionName') } | Where-Object { $_ } | Select-Object -Unique) -join '; ') }
+        }
+        $lists = New-Object System.Collections.Generic.List[object]
+
+        # 1. Applications, packages and programs.
+        $appRows = New-Object System.Collections.Generic.List[object]
+        foreach ($app in @(& $rowsOf 'applications')) {
+            $name = [string](& $get $app 'Application')
+            $use = & $deployedTo $name
+            $deployed = [bool](& $get $app 'Deployed') -or $use.Count -gt 0
+            $technology = [string](& $get $app 'Technology')
+            $route = 'Look in the Enterprise App catalog first (if licensed for Enterprise App Management), then the Microsoft Store app type; otherwise repackage as a Win32 app.'
+            if ([bool](& $get $app 'Retired') -or [bool](& $get $app 'Superseded') -or -not $deployed) { $route = 'Likely retire: not deployed, retired or superseded. IT to confirm.' }
+            if (-not $deployed -and -not $deploymentsKnown -and $null -eq (& $get $app 'Deployed')) { $route = 'Deployments could not be read, so use is unknown. IT to review.' }
+            elseif ($technology -match '(?i)app-?v') { $route = 'Convert: Intune has no App-V app type. Repackage as a Win32 app (or MSIX).' }
+            $appRows.Add([pscustomobject][ordered]@{
+                Name = $name; Kind = 'Application'; Version = [string](& $get $app 'Version'); 'Deployment type' = [string](& $get $app 'DeploymentType'); Technology = $technology
+                'In use' = $(if ($deployed) { 'Deployed' } else { 'Not deployed' }); 'Devices targeted' = $use.Targeted; 'Reported success' = $use.Success; 'Deployed to' = $use.Collections
+                'Suggested route' = $route; 'Keep? (IT decides)' = ''
+                'Install command' = [string](& $get $app 'InstallCommand'); 'Uninstall command' = [string](& $get $app 'UninstallCommand'); Detection = [string](& $get $app 'Detection'); 'Runs as' = [string](& $get $app 'RunsAs'); 'Content source' = [string](& $get $app 'ContentSource')
+            })
+        }
+        $programs = @(& $rowsOf 'programs')
+        foreach ($package in @(& $rowsOf 'packages')) {
+            if ([bool](& $get $package 'IsPredefinedPackage')) { continue }
+            $name = [string](& $get $package 'Name')
+            $use = & $deployedTo $name
+            $mine = @($programs | Where-Object { [string](& $get $_ 'PackageID') -eq [string](& $get $package 'PackageID') })
+            $route = 'Repackage as a Win32 app; a program that only runs a script can become a platform script or a Remediation.'
+            if ($use.Count -eq 0) { $route = 'Likely retire: no deployment found. IT to confirm.' }
+            if (-not $deploymentsKnown) { $route = "Deployments could not be read, so use is unknown. IT to review. If kept: $route" }
+            $appRows.Add([pscustomobject][ordered]@{
+                Name = $name; Kind = 'Package'; Version = [string](& $get $package 'Version'); 'Deployment type' = "$($mine.Count) program(s)"; Technology = 'Package and program'
+                'In use' = $(if ($use.Count -gt 0) { 'Deployed' } elseif (-not $deploymentsKnown) { 'Unknown' } else { 'Not deployed' }); 'Devices targeted' = $use.Targeted; 'Reported success' = $use.Success; 'Deployed to' = $use.Collections
+                'Suggested route' = $route; 'Keep? (IT decides)' = ''
+                'Install command' = (@($mine | ForEach-Object { "$(& $get $_ 'ProgramName'): $(& $get $_ 'CommandLine')" }) -join ' | '); 'Uninstall command' = ''; Detection = '(a package has none: write one)'; 'Runs as' = ''; 'Content source' = [string](& $get $package 'PkgSourcePath')
+            })
+        }
+        $lists.Add([pscustomobject]@{ Key = 'apps'; Title = 'Applications and packages to move'
+            Why = 'The packaging backlog. Deployed ones first; "Reported success" is the site''s own count and can be stale. Tools others publish for the packaging work are named in docs/19-migration-work-lists.md; read each tool''s licence before using it.'
+            Rows = @($appRows | Sort-Object @{ Expression = { $_.'In use' } }, Name); Note = (& $missing @('applications', 'packages', 'programs', 'deployments')) })
+
+        # 2. Collections that something depends on.
+        $rules = @(& $rowsOf 'collection-rules')
+        $windows = @(& $rowsOf 'maintenance-windows')
+        $collectionRows = New-Object System.Collections.Generic.List[object]
+        foreach ($collection in @(& $rowsOf 'collections')) {
+            $id = [string](& $get $collection 'CollectionID')
+            $uses = @($deployments | Where-Object { [string](& $get $_ 'CollectionID') -eq $id })
+            $hasWindow = @($windows | Where-Object { [string](& $get $_ 'CollectionID') -eq $id }).Count -gt 0
+            # With the deployments unread nothing can be left out safely: every collection that is not built in is listed.
+            if ($uses.Count -eq 0 -and -not $hasWindow -and ($deploymentsKnown -or [bool](& $get $collection 'IsBuiltIn'))) { continue }
+            $mine = @($rules | Where-Object { [string](& $get $_ 'CollectionID') -eq $id })
+            $kinds = @($mine | ForEach-Object { [string](& $get $_ 'RuleType') })
+            $route = 'Collection synchronization to an assigned Entra group now, so the group exists before the cutover. Its members stop changing when the site goes: it needs an owner.'
+            if ([bool](& $get $collection 'IsBuiltIn')) { $route = 'Built-in: use Intune''s own "All devices" or "All users", or a filter.' }
+            elseif ($mine.Count -eq 1 -and $kinds[0] -eq 'Query') { $route = 'One query rule: a dynamic Entra group or an Intune filter (keeps working after the site is gone). Check the rule can be expressed with Entra device or user properties; if not, synchronize the collection.' }
+            $collectionRows.Add([pscustomobject][ordered]@{
+                Collection = [string](& $get $collection 'Name'); CollectionID = $id; 'Devices or users' = $(if ([int](& $get $collection 'CollectionType') -eq 1) { 'Users' } else { 'Devices' }); Members = (& $get $collection 'MemberCount')
+                'In use' = "$($uses.Count) deployment(s)$(if ($hasWindow) { ', maintenance window' })"; 'Deployed here' = (@($uses | ForEach-Object { [string](& $get $_ 'SoftwareName') } | Where-Object { $_ } | Select-Object -Unique -First 15) -join '; ')
+                Rules = (@($kinds | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', '); 'Suggested route' = $route; 'Keep? (identity team decides)' = ''
+                'Rule definitions' = (@($mine | ForEach-Object { "$(& $get $_ 'RuleType'): $(& $get $_ 'Definition')" }) -join ' | ')
+            })
+        }
+        $lists.Add([pscustomobject]@{ Key = 'collections'; Title = 'Collections to rebuild as groups'
+            Why = 'Only collections something is deployed to or that carry a maintenance window. The aim is that targeting keeps working through the cutover; which groups are kept afterwards, and who owns them, is the identity team''s decision.'
+            Rows = @($collectionRows | Sort-Object Collection); Note = (& $missing @('collections', 'collection-rules', 'deployments', 'maintenance-windows')) })
+
+        # 3. Policies and settings.
+        $policyRows = New-Object System.Collections.Generic.List[object]
+        $addPolicy = {
+            param([string] $key, [string] $kind, [string] $nameProperty, [string] $counterpart, [scriptblock] $inUse)
+            foreach ($object in @(& $rowsOf $key)) {
+                $policyRows.Add([pscustomobject][ordered]@{ Name = [string](& $get $object $nameProperty); Kind = $kind; 'In use' = [string](& $inUse $object); 'Intune counterpart' = $counterpart; 'Keep? (IT decides)' = ''; 'Last changed' = [string](& $get $object 'DateLastModified') })
+            }
+        }
+        & $addPolicy 'baselines' 'Configuration baseline' 'LocalizedDisplayName' 'Compliance policy (to judge a device), settings catalog profile (to set a value) or a Remediation (to run a script). Decide per configuration item inside it.' { param($o) if ([bool](& $get $o 'IsAssigned')) { "Deployed ($(& $get $o 'AssignedCount'))" } else { 'Not deployed' } }
+        & $addPolicy 'configuration-items' 'Configuration item' 'LocalizedDisplayName' 'One setting or script each: settings catalog, compliance setting or Remediation.' { param($o) if ([bool](& $get $o 'InUse')) { 'Used by a baseline' } else { 'Not used' } }
+        & $addPolicy 'configuration-policies' 'Configuration policy' 'LocalizedDisplayName' 'Settings catalog or the matching endpoint security policy (firewall, attack surface reduction, BitLocker, Windows Update rings).' { param($o) if ([bool](& $get $o 'IsAssigned')) { 'Deployed' } else { 'Not deployed' } }
+        & $addPolicy 'antimalware' 'Antimalware policy' 'Name' 'Endpoint security > Antivirus policy.' { param($o) "$(& $get $o 'AssignmentCount') deployment(s)" }
+        & $addPolicy 'client-settings' 'Custom client settings' 'Name' 'Mostly not needed in Intune. Carry over only what users notice: restart behaviour and deadlines (update rings), remote tools (Remote Help), power settings (settings catalog).' { param($o) "$(& $get $o 'AssignmentCount') deployment(s)" }
+        & $addPolicy 'auto-deployment-rules' 'Automatic deployment rule' 'Name' 'Windows Update rings and feature update profiles, or Windows Autopatch. A rule for Defender definitions is not needed.' { param($o) if ([bool](& $get $o 'AutoDeploymentEnabled')) { 'Enabled' } else { 'Disabled' } }
+        & $addPolicy 'update-groups' 'Software update group' 'LocalizedDisplayName' 'Not rebuilt: rings, deadlines and expedited updates replace hand-picked groups.' { param($o) if ([bool](& $get $o 'IsDeployed')) { "Deployed ($(& $get $o 'NumberOfCollectionsDeployed'))" } else { 'Not deployed' } }
+        $lists.Add([pscustomobject]@{ Key = 'policies'; Title = 'Policies and settings to rebuild'
+            Why = 'The Intune policy backlog. "Intune counterpart" is the kind of policy that usually replaces this kind of object, not a setting-by-setting translation.'
+            Rows = @($policyRows | Sort-Object Kind, Name); Note = (& $missing @('baselines', 'configuration-items', 'configuration-policies', 'antimalware', 'client-settings', 'auto-deployment-rules', 'update-groups')) })
+
+        # 4. Task sequences.
+        $steps = @(& $rowsOf 'task-sequence-steps')
+        $sequenceRows = New-Object System.Collections.Generic.List[object]
+        foreach ($sequence in @(& $rowsOf 'task-sequences')) {
+            $name = [string](& $get $sequence 'Name')
+            $mine = @($steps | Where-Object { [string](& $get $_ 'TaskSequence') -eq $name -and [string](& $get $_ 'Kind') -ne 'Group' })
+            $types = @($mine | ForEach-Object { [string](& $get $_ 'Type') })
+            $appSteps = @($types | Where-Object { $_ -match '(?i)InstallApplication|InstallSoftware' }).Count
+            $appliesOs = @($types | Where-Object { $_ -match '(?i)ApplyOperatingSystem|UpgradeOperatingSystem' }).Count -gt 0
+            $use = & $deployedTo $name
+            $route = 'No operating system step: rebuild as a Win32 app, a platform script or a Remediation.'
+            if ($appliesOs) { $route = 'Builds or upgrades Windows: Windows Autopilot replaces the build (devices arrive with Windows); its application steps become required apps, its settings become policy. Keep the sequence only for devices that must be reimaged on site.' }
+            if ($use.Count -eq 0 -and $deploymentsKnown) { $route = "Not deployed. IT to confirm it can go. If kept: $route" }
+            $sequenceRows.Add([pscustomobject][ordered]@{
+                'Task sequence' = $name; 'In use' = $(if ($use.Count -gt 0) { "Deployed to: $($use.Collections)" } elseif (-not $deploymentsKnown) { 'Unknown' } else { 'Not deployed' }); Steps = $mine.Count; 'Application and package steps' = $appSteps
+                'Disabled steps' = @($mine | Where-Object { [bool](& $get $_ 'Disabled') }).Count; 'Suggested route' = $route; 'Keep? (IT decides)' = ''
+                'Step kinds' = (@($types | Where-Object { $_ } | ForEach-Object { $_ -replace '^SMS_TaskSequence_', '' -replace 'Action$', '' } | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ')
+            })
+        }
+        $lists.Add([pscustomobject]@{ Key = 'task-sequences'; Title = 'Task sequences to replace'
+            Why = 'The input for the Autopilot design: which builds exist, how much each installs, and which are still deployed.'
+            Rows = @($sequenceRows | Sort-Object 'Task sequence'); Note = (& $missing @('task-sequences', 'task-sequence-steps', 'deployments')) })
+
+        foreach ($list in $lists) {
+            $columns = @()
+            if (@($list.Rows).Count -gt 0) { $columns = @($list.Rows[0].PSObject.Properties | ForEach-Object { $_.Name }) }
+            $list | Add-Member -NotePropertyName Columns -NotePropertyValue $columns
+        }
+        [pscustomobject]@{ Tool = 'SccmToolkit'; Version = [string]$MyInvocation.MyCommand.Module.Version; SiteCode = [string]$Inventory.SiteCode; ReadAt = [string]$Inventory.ReadAt; Lists = $lists.ToArray() }
+    }
+}
+
+function Export-SctMigrationWorkList {
+    <#
+    .SYNOPSIS
+    Writes the migration work lists as one page, one Excel workbook and a CSV file per list.
+    .DESCRIPTION
+    Takes the object from Get-SctMigrationWorkList and writes into -Path:
+      work-lists.html     the four lists on one page (long text columns are left to the files)
+      work-lists.xlsx     a sheet per list with every column, to sort, filter and fill in "Keep?"
+      <list>.csv          the same per list
+    Nothing is sent anywhere and the site is not contacted.
+    .PARAMETER WorkList
+    The object from Get-SctMigrationWorkList. Accepts the pipeline.
+    .PARAMETER Path
+    Folder to write into. Created when missing.
+    .EXAMPLE
+    Get-SctSiteInventory | Get-SctMigrationWorkList | Export-SctMigrationWorkList -Path .\Output\work-lists
+    .OUTPUTS
+    One object: Folder, Files, and the number of rows per list.
+    .NOTES
+    The files name applications, collections and install commands of a site (commands can carry keys): keep them
+    out of public places and out of GitHub.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true, ValueFromPipeline = $true)] $WorkList,
+        [Parameter(Mandatory = $true)][string] $Path
+    )
+    process {
+        $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+        $long = @('Install command', 'Uninstall command', 'Detection', 'Content source', 'Rule definitions', 'Step kinds', 'Runs as')
+        $files = New-Object System.Collections.Generic.List[string]
+        $sheets = New-Object System.Collections.Generic.List[object]
+        $b = New-Object System.Text.StringBuilder
+        [void]$b.AppendLine('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Migration work lists</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:2rem;color:#1b1b1b}h1{font-size:1.6rem}h2{font-size:1.2rem;margin-top:2rem}table{border-collapse:collapse;width:100%}th,td{border:1px solid #c8c8c8;padding:.3rem .5rem;text-align:left;vertical-align:top;font-size:.85rem}th{background:#f0f0f0}.note{color:#555;font-size:.9rem}</style></head><body>')
+        [void]$b.AppendLine("<h1>Migration work lists</h1><p class=`"note`">Site $(& $encode $WorkList.SiteCode), read $(& $encode $WorkList.ReadAt) by SccmToolkit $(& $encode $WorkList.Version). Built from the site documentation; nothing was changed on the site. `"Suggested route`" is a starting point, not a decision. The `"Keep?`" column is for the customer's own teams to fill in: use <a href=`"work-lists.xlsx`">work-lists.xlsx</a>, which also has the commands, detection rules and rule definitions left off this page. These lists name software, collections and commands of the site: treat them as confidential.</p>")
+        $counts = [ordered]@{}
+        foreach ($list in @($WorkList.Lists)) {
+            $rows = @($list.Rows | Where-Object { $null -ne $_ })
+            $columns = @($list.Columns)
+            $counts[[string]$list.Key] = $rows.Count
+            $csv = @($rows | ConvertTo-Csv -NoTypeInformation)
+            if ($csv.Count -eq 0) { $csv = @('"(no rows)"') }
+            [System.IO.File]::WriteAllLines((Join-Path $folder "$($list.Key).csv"), [string[]]$csv, $utf8)
+            $files.Add("$($list.Key).csv")
+            $lines = New-Object System.Collections.Generic.List[object]
+            foreach ($row in $rows) { $lines.Add(@($columns | ForEach-Object { $row.PSObject.Properties[$_].Value })) }
+            $sheets.Add(@{ Name = [string]$list.Title; Header = $(if ($columns.Count -gt 0) { $columns } else { @('(no rows)') }); Row = $lines.ToArray() })
+            [void]$b.AppendLine("<h2 id=`"$($list.Key)`">$(& $encode $list.Title) ($($rows.Count))</h2><p class=`"note`">$(& $encode $list.Why)</p>")
+            if ($list.Note) { [void]$b.AppendLine("<p class=`"note`"><strong>Incomplete:</strong> $(& $encode $list.Note)</p>") }
+            if ($rows.Count -eq 0) { [void]$b.AppendLine('<p>Nothing on this list.</p>'); continue }
+            $shown = @($columns | Where-Object { $long -notcontains $_ })
+            [void]$b.Append('<table><tr>')
+            foreach ($column in $shown) { [void]$b.Append("<th>$(& $encode $column)</th>") }
+            [void]$b.AppendLine('</tr>')
+            foreach ($row in $rows) {
+                [void]$b.Append('<tr>')
+                foreach ($column in $shown) { [void]$b.Append("<td>$(& $encode ((@($row.PSObject.Properties[$column].Value) | ForEach-Object { "$_" }) -join '; '))</td>") }
+                [void]$b.AppendLine('</tr>')
+            }
+            [void]$b.AppendLine('</table>')
+        }
+        [void]$b.AppendLine('</body></html>')
+        [System.IO.File]::WriteAllText((Join-Path $folder 'work-lists.html'), $b.ToString(), $utf8)
+        try { [void](Export-SctWorkbook -Path (Join-Path $folder 'work-lists.xlsx') -Sheet $sheets.ToArray()); $files.Add('work-lists.xlsx') }
+        catch { Write-Warning "The workbook work-lists.xlsx could not be written and is left out: $($_.Exception.Message)" }
+        [pscustomobject]@{ Folder = $folder; Files = @('work-lists.html') + $files.ToArray(); Rows = [pscustomobject]$counts }
+    }
+}
+
 function Get-SctFullObject {
     <#
     .SYNOPSIS
@@ -5659,4 +5932,4 @@ Export-ModuleMember -Function Invoke-SctAssessment, Get-SctCheck, Get-SctSiteCod
     Test-SctDistributionPoint, Test-SctThirdPartyUpdateCatalog, Test-SctAntimalwarePolicy, Test-SctRunScript,
     Test-SctSigningAndEncryption, Test-SctUpdateClientSetting, Test-SctReportingPoint,
     Test-SctBoundaryGroup, Test-SctIncrementalCollection, Test-SctCollectionVariable, Test-SctAutoDeploymentRule, Test-SctPackage, Test-SctDeployment, Test-SctContentDistribution,
-    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctIntuneReport, Get-SctLeftBehind, Get-SctSiteInventory, Export-SctSiteInventory, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory
+    Export-SctResult, Import-SctResult, Compare-SctResult, Export-SctHtmlReport, Export-SctCombinedReport, Export-SctIntuneReport, Get-SctLeftBehind, Get-SctSiteInventory, Export-SctSiteInventory, Get-SctMigrationWorkList, Export-SctMigrationWorkList, Export-SctSiteDocumentation, Export-SctVerificationSheet, Export-SctApplicationInventory
