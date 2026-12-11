@@ -4631,8 +4631,8 @@ function Get-SctMigrationWorkList {
             $use = & $deployedTo $name
             $mine = @($programs | Where-Object { [string](& $get $_ 'PackageID') -eq [string](& $get $package 'PackageID') })
             $route = 'Repackage as a Win32 app; a program that only runs a script can become a platform script or a Remediation.'
-            if ($use.Count -eq 0) { $route = 'Likely retire: no deployment found. IT to confirm.' }
             if (-not $deploymentsKnown) { $route = "Deployments could not be read, so use is unknown. IT to review. If kept: $route" }
+            elseif ($use.Count -eq 0) { $route = 'Likely retire: no deployment found. IT to confirm.' }
             $appRows.Add([pscustomobject][ordered]@{
                 Name = $name; Kind = 'Package'; Version = [string](& $get $package 'Version'); 'Deployment type' = "$($mine.Count) program(s)"; Technology = 'Package and program'
                 'In use' = $(if ($use.Count -gt 0) { 'Deployed' } elseif (-not $deploymentsKnown) { 'Unknown' } else { 'Not deployed' }); 'Devices targeted' = $use.Targeted; 'Reported success' = $use.Success; 'Deployed to' = $use.Collections
