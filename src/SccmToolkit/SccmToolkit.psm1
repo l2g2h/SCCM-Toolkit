@@ -4753,6 +4753,8 @@ function Export-SctMigrationWorkList {
         [void](New-Item -ItemType Directory -Path $folder -Force)
         $utf8 = New-Object System.Text.UTF8Encoding($false)
         $encode = { param($text) [System.Net.WebUtility]::HtmlEncode([string]$text) }
+        # Excel cuts a sheet name at 31 characters, so the sheets get short names of their own.
+        $sheetName = @{ 'apps' = 'Applications'; 'collections' = 'Collections'; 'policies' = 'Policies and settings'; 'task-sequences' = 'Task sequences' }
         $long = @('Install command', 'Uninstall command', 'Detection', 'Content source', 'Rule definitions', 'Step kinds', 'Runs as')
         $files = New-Object System.Collections.Generic.List[string]
         $sheets = New-Object System.Collections.Generic.List[object]
@@ -4770,7 +4772,7 @@ function Export-SctMigrationWorkList {
             $files.Add("$($list.Key).csv")
             $lines = New-Object System.Collections.Generic.List[object]
             foreach ($row in $rows) { $lines.Add(@($columns | ForEach-Object { $row.PSObject.Properties[$_].Value })) }
-            $sheets.Add(@{ Name = [string]$list.Title; Header = $(if ($columns.Count -gt 0) { $columns } else { @('(no rows)') }); Row = $lines.ToArray() })
+            $sheets.Add(@{ Name = $(if ($sheetName.ContainsKey([string]$list.Key)) { $sheetName[[string]$list.Key] } else { [string]$list.Key }); Header = $(if ($columns.Count -gt 0) { $columns } else { @('(no rows)') }); Row = $lines.ToArray() })
             [void]$b.AppendLine("<h2 id=`"$($list.Key)`">$(& $encode $list.Title) ($($rows.Count))</h2><p class=`"note`">$(& $encode $list.Why)</p>")
             if ($list.Note) { [void]$b.AppendLine("<p class=`"note`"><strong>Incomplete:</strong> $(& $encode $list.Note)</p>") }
             if ($rows.Count -eq 0) { [void]$b.AppendLine('<p>Nothing on this list.</p>'); continue }
