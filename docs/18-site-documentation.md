@@ -78,6 +78,24 @@ One chapter per group, one table per listing, with a table up front of what was 
 
 A property whose name contains `password`, `secret`, `credential` or `privatekey` is never written, on a page or in a data file: only "(set, not shown)" or "(not set)". The app registrations listing asks the site for three named fields only (ID, client app or not, when the secret expires). Command lines of programs and task sequence steps are shown as stored, and those can carry keys: treat the output as confidential.
 
+## Names checked against Microsoft's reference (2026-12-10)
+
+The class and every page column of these listings were compared with the SMS Provider reference on Microsoft
+Learn (https://learn.microsoft.com/intune/configmgr/develop/reference/). All matched; nothing had to be changed.
+
+Packages and programs; task sequences (also the `Sequence` property the steps are read from); boot images;
+operating system images; baselines; configuration items (as `SMS_ConfigurationItem`; the `...Latest` form the
+listing reads has no page of its own); collections; software update point synchronization; products and
+classifications; software update groups; automatic deployment rules; sites; site system roles; distribution
+points; boundaries; boundary groups; administrative users; security roles; maintenance tasks; forests.
+
+Not checked, because no reference page was found or reached: deployments (`SMS_DeploymentSummary`), client
+settings and their values, maintenance windows, collection rules, scripts, configuration policies, antimalware
+policies, driver packages and software update packages (they inherit the package properties that did match),
+third-party catalogs, site features, site updates, cloud services, tenants and app registrations, and the four
+listings read from the site control data. These are the ones to watch on the first live run. A reference page
+proves a name exists, not that a live site fills it: the lab run is still the proof.
+
 ## Not listed
 
 - The content of configuration items and of configuration and endpoint protection policies (firewall, exploit guard, application control, Windows Update for Business and the like) beyond their names. They are all in the "Configuration policies" listing by name.

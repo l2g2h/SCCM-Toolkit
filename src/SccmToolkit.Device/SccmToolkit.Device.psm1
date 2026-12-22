@@ -81,10 +81,9 @@ $script:SctDeviceCheckTable = @(
     [pscustomobject]@{ Id = 'SCT.DEV.021'; Command = 'Test-SctDeviceDriverProblem';      Area = 'Client health'; Priority = 'Low' }
     [pscustomobject]@{ Id = 'SCT.DEV.022'; Command = 'Test-SctDeviceClientLogSize';      Area = 'Client health'; Priority = 'Low' }
     [pscustomobject]@{ Id = 'SCT.DEV.023'; Command = 'Test-SctDeviceUpdateScanAge';      Area = 'Client health'; Priority = 'Medium' }
-    # 024: from the classic client-health list; build chosen by the maintainer 2026-12-10. Priority proposed, not yet accepted.
-    [pscustomobject]@{ Id = 'SCT.DEV.024'; Command = 'Test-SctDeviceClientDatabase';     Area = 'Client health'; Priority = 'Medium' }
-    # 025 and 026: maintainer's choice 2026-12-10 ("both: KB list and minimum build"). Priorities proposed, not yet accepted.
-    [pscustomobject]@{ Id = 'SCT.DEV.025'; Command = 'Test-SctDeviceRequiredUpdate';     Area = 'Client health'; Priority = 'Low' }
+    # 024 to 026: builds and priorities chosen by the maintainer 2026-12-10 (024 Low, 025 Medium, 026 Medium).
+    [pscustomobject]@{ Id = 'SCT.DEV.024'; Command = 'Test-SctDeviceClientDatabase';     Area = 'Client health'; Priority = 'Low' }
+    [pscustomobject]@{ Id = 'SCT.DEV.025'; Command = 'Test-SctDeviceRequiredUpdate';     Area = 'Client health'; Priority = 'Medium' }
     [pscustomobject]@{ Id = 'SCT.DEV.026'; Command = 'Test-SctDeviceWindowsBuild';       Area = 'Client health'; Priority = 'Medium' }
 )
 
