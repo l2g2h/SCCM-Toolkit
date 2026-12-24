@@ -4427,7 +4427,7 @@ $script:SctInventoryTable = @(
         Why = 'Collections that have deployments become Microsoft Entra groups or Intune filters. The membership rules of each are not listed yet.'
         Fields = @('Name', 'Collection', 'CollectionID', 'Collection ID', 'CollectionType', 'Type (1 user, 2 device)', 'MemberCount', 'Members', 'LimitToCollectionName', 'Limited to', 'RefreshType', 'Refresh type', 'IsBuiltIn', 'Built in', 'ServiceWindowsCount', 'Maintenance windows', 'CollectionVariablesCount', 'Variables', 'Comment', 'Comment') }
     @{ Key = 'collection-rules'; Group = 'Assign'; Title = 'Collection membership rules'; Special = 'CollectionRules'
-        Why = 'How each collection picks its members. A query rule shows what a dynamic Microsoft Entra group or an Intune filter has to express; direct members become assigned group members.'
+        Why = 'How each collection picks its members. A query rule shows what a dynamic Microsoft Entra group or an Intune filter has to express; direct members become assigned group members. Built-in collections are left out on purpose, so a site with only built-in collections has nothing here.'
         Fields = @('Collection', 'Collection', 'CollectionID', 'Collection ID', 'RuleType', 'Rule type', 'RuleName', 'Rule', 'Definition', 'Query or target') }
     @{ Key = 'maintenance-windows'; Group = 'Assign'; Title = 'Maintenance windows'; Special = 'MaintenanceWindows'
         Why = 'When changes are allowed on which devices; update rings, deadlines and active hours take their place.'
@@ -4438,8 +4438,8 @@ $script:SctInventoryTable = @(
     @{ Key = 'client-settings'; Group = 'Assign'; Title = 'Client settings'; Query = 'SELECT * FROM SMS_ClientSettings'; Sort = 'Priority'
         Why = 'Custom client settings show what the organization changed from the defaults. Their values are in the next listing.'
         Fields = @('Name', 'Client settings', 'Description', 'Description', 'Type', 'Type (0 default, 1 device, 2 user)', 'Priority', 'Priority', 'Enabled', 'Enabled', 'AssignmentCount', 'Deployments') }
-    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (default and custom)'; Special = 'ClientSettingValues'
-        Why = 'Every value of the default client settings and of each custom client settings object: what to carry into Intune policy.'
+    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (custom client settings)'; Special = 'ClientSettingValues'
+        Why = 'Every value set in a custom client settings object: what to carry into Intune policy. The default client settings object holds no values in the SMS Provider; the site-wide defaults are in the listing "Site-wide client settings" on the page about the site.'
         Fields = @('ClientSettings', 'Client settings', 'Agent', 'Area', 'Setting', 'Setting', 'Value', 'Value') }
     # --- Windows updates
     @{ Key = 'update-sync'; Group = 'Updates'; Title = 'Software update point synchronization'; Query = 'SELECT * FROM SMS_SUPSyncStatus'; Sort = 'WSUSServerName'
@@ -4834,7 +4834,8 @@ function Get-SctInventoryDetail {
 
     The last four are, like Discovery, the property lists the site keeps in its site control data (classes
     SMS_SCI_Component, SMS_SCI_ClientConfig, SMS_SCI_SysResUse, SMS_SCI_SiteDefinition): one query each, every
-    property as the site stores it, not interpreted. ClientSettingValues also reads the default client settings.
+    property as the site stores it, not interpreted. ClientSettingValues also asks the default client settings
+    object, which on a live 2603 site holds no values (no row and no error then).
 
     One extra read per collection, task sequence or client settings object (Get-SctFullObject). An object that
     cannot be read in full gives one row that says so, and the others go on.
@@ -4926,8 +4927,8 @@ function Get-SctInventoryDetail {
             }
         }
         'ClientSettingValues' {
-            # The default client settings are an object of their own; a site that does not offer the class
-            # gives one row that says so.
+            # The default client settings are an object of their own (class SMS_ClientSettingsDefault). On the
+            # sites seen so far it holds no setting values; it is still asked, in case a site offers them.
             $allSettings = New-Object System.Collections.Generic.List[object]
             try { foreach ($default in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettingsDefault')) { if ($null -ne $default) { $allSettings.Add([pscustomobject]@{ Name = 'Default Client Settings'; Priority = 10001; Source = $default }) } } }
             catch { [pscustomobject]@{ ClientSettings = 'Default Client Settings'; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message } }
@@ -4935,7 +4936,20 @@ function Get-SctInventoryDetail {
             foreach ($wrapped in $allSettings) {
                 $settings = [pscustomobject]@{ Name = $wrapped.Name }
                 $source = $wrapped.Source
-                try { $agents = @((Get-SctFullObject -Object $source).AgentConfigurations) }
+                $agents = @()
+                try {
+                    $full = Get-SctFullObject -Object $source
+                    # FOUND ON A LIVE SITE (2603, 2026-12-24): the default client settings object has NO
+                    # AgentConfigurations property at all, as Microsoft's reference for SMS_ClientSettingsDefault
+                    # says (it lists header properties only). That is not an error and gives no row; the site-wide
+                    # defaults are in the listing "client-component-settings". A custom object without the
+                    # property is still reported, because there it is unexpected.
+                    if ($null -eq $full -or $null -eq $full.PSObject.Properties['AgentConfigurations']) {
+                        if ($wrapped.Priority -eq 10001) { continue }
+                        throw 'The object has no AgentConfigurations property.'
+                    }
+                    $agents = @($full.AgentConfigurations)
+                }
                 catch { [pscustomobject]@{ ClientSettings = $settings.Name; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message }; continue }
                 foreach ($agent in $agents) {
                     if ($null -eq $agent) { continue }

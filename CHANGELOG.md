@@ -4,6 +4,18 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 **Pull request numbers:** this repository was recreated on 2026-12-10 in Git's standard format (the Maester pack index could not fetch the first one, which used SHA-256). Pull requests 1 to 35 named below and in the documents, and the first two releases, are in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive); numbering started again at 1 here. See `docs/04-maintaining.md`, "Where the early history is".
 
+## First lab run: one fault fixed (unreleased, in site module 0.21.1)
+
+- The first run on a live site (a lab site on version 2603, 2026-12-24) read all 44 documentation listings with no
+  listing unreadable and no missing property, and all 56 checks and 26 device checks ran without an error row.
+- Fixed: the listing of client setting values showed one error row for the default client settings ("The property
+  'AgentConfigurations' cannot be found"). The default object holds no values in the SMS Provider, as Microsoft's
+  reference says; it now gives no row and no error, and the listing's text says where the site-wide defaults are.
+- The listing of collection membership rules now says that built-in collections are left out on purpose.
+- Still unproven on a live site: every listing that was empty in the lab (applications, task sequences, baselines,
+  deployments, custom client settings and others), and four device checks whose lab results need a closer look
+  (SCT.DEV.011, 015, 022, 024).
+
 ## American spelling throughout (unreleased): site module 0.21.1, device module 0.5.1, Word module 0.5.1, pack 0.5.6
 
 - Maintainer's decision, 2026-12-24: American English everywhere, in result texts, reports, documents, help, the

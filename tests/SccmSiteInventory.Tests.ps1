@@ -172,6 +172,20 @@ Describe 'The listings that fetch each object in full' {
         @($update | ForEach-Object { $_.Item } | Sort-Object -Unique) | Should -Be @('SMS_WSUS_CONFIGURATION_MANAGER')
         ($update | Where-Object { $_.Setting -eq 'SupportedUpdateLanguages' }).Value1 | Should -Be 'en; de'
     }
+    It 'gives no row and no error for a default client settings object without values (as a live 2603 site has it)' {
+        Mock -ModuleName SccmToolkit Get-SctCimData {
+            if ($Query -match 'FROM SMS_ClientSettingsDefault') { return @([pscustomobject]@{ Name = 'Default Settings'; SettingsID = 0; Type = 0 }) }
+            if ($Query -match 'FROM SMS_ClientSettings$') { return @([pscustomobject]@{ Name = 'Broken custom'; Priority = 2 }) }
+            return @()
+        }
+        Mock -ModuleName SccmToolkit Get-SctFullObject { $Object }
+        $listing = (Get-SctSiteInventory -SiteCode CON -Group Assign -SkipApplicationDetail).Listings | Where-Object { $_.Key -eq 'client-setting-values' }
+        @($listing.Rows | Where-Object { $_.ClientSettings -eq 'Default Client Settings' }).Count | Should -Be 0
+        # A custom object without the property is unexpected and is still reported.
+        $broken = @($listing.Rows | Where-Object { $_.ClientSettings -eq 'Broken custom' })
+        $broken.Count | Should -Be 1
+        $broken[0].Agent | Should -Be '(could not be read)'
+    }
     It 'never shows the value of a setting whose name suggests a secret' {
         $client = @(& $script:Rows 'client-component-settings')
         ($client | Where-Object { $_.Setting -eq 'Push Enabled' }).Value | Should -Be 1
