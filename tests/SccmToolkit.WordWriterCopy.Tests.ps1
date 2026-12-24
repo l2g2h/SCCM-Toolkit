@@ -1,4 +1,4 @@
-# The Word writer in src/SccmToolkit.Word/SctWordWriter.ps1 is a COPY of five functions from another repository.
+# The Word writer in src/SccmToolkit.Word/SctWordWriter.ps1 is a COPY of seven functions from another repository.
 # These tests fail when the copy no longer matches what SctWordWriter.source.json records, so a change made here
 # by mistake, or a copy left half done, is caught by a test and not by someone reading a log.
 #

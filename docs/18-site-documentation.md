@@ -72,7 +72,7 @@ Import-Module .\src\SccmToolkit.Word\SccmToolkit.Word.psd1
 Export-SctSiteWordDocument -InventoryPath .\Output\<run>\documentation -Path '.\Site documentation.docx' -PreparedFor 'Contoso'
 ```
 
-One chapter per group, one table per listing, with a table up front of what was read, what was empty and what could not be read. A listing longer than 200 rows is cut there (maintainer's choice, 2026-12-10: cut by default, the full data stays in the workbook and the data files) and the document names the data file that holds the rest (`-MaxRows 0` for no limit; `-Group` for some chapters only). `Export-SccmReportSet.ps1` writes it as `Site documentation.docx` when the run's `documentation` folder sits beside the results file. The site is not contacted: the document is written from `site-inventory.json`. Not yet opened in Microsoft Word.
+One chapter per group, one table per listing, with a table up front of what was read, what was empty and what could not be read. A listing longer than 200 rows is cut there (maintainer's choice, 2026-12-10: cut by default, the full data stays in the workbook and the data files) and the document names the data file that holds the rest (`-MaxRows 0` for no limit; `-Group` for some chapters only). `Export-SccmReportSet.ps1` writes it as `Site documentation.docx` when the run's `documentation` folder sits beside the results file. The site is not contacted: the document is written from `site-inventory.json`. Since Word module 0.5.0 it starts with a cover page and takes `-BrandingFile`, `-CoverImage`, `-PreparedBy` and `-AccentColor` like the other Word documents ([13-word-export.md](13-word-export.md)). Not yet opened in Microsoft Word.
 
 ## Secrets are never kept
 
