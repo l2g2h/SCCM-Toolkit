@@ -128,6 +128,48 @@ What it leaves behind: `maester-config.json` and `maester-packs.lock.json` in th
 
 Tried with made-up data only (the workflow runs it on Windows with PowerShell 7 on every pull request: `tests\MaesterReport.OfflineRun.ps1`). Not yet tried against a tenant or in Windows PowerShell 5.1.
 
+### Which folder to hand over: `maester-to-share`, not `maester`
+
+**Maester's own report files name the computer and the account that ran the assessment, and hold full local paths.** That is Maester's design, not a fault of the pack: the files are meant for the person who ran it. This toolkit's own files (`results.json`, `results.csv`, `summary.md`) hold none of it.
+
+What was found in the files of Maester 3.0.0 (`TestResults-<time>.json`, `.md`, `.html`):
+
+| Where | What it holds |
+|---|---|
+| `SystemInfo.MachineName`, `SystemInfo.UserName`, `SystemInfo.UserDomain` | The computer name, the Windows account name, its domain (or the computer name again) |
+| `InvokeCommand` | The whole command line, with the full path of the output folder |
+| `OutputFiles` (`OutputFolder` and one entry per file) | Full paths of every file written |
+| `Tests[].ScriptBlockFile` | The full path of each test's script in Maester's pack store **under the user profile** (`C:\Users\<name>\.maester\packs\store\...`) |
+| `MaesterConfig.Packs.Source` | The full path of this repository on the computer |
+| `Tests[].ErrorRecord` (`ScriptStackTrace`, and in `InvocationInfo`: `ScriptName`, `PSScriptRoot`, `PSCommandPath`, `PositionMessage`) | Full paths of Maester's and the pack's scripts, and of the script that started the run |
+| The Markdown report | The line `**Source**` of every test: the same path as `ScriptBlockFile` |
+| The HTML report | The same data as the JSON (without the error records), **compressed and packed inside the page**. Searching the HTML file for your name finds nothing, but the page shows it under "System and modules" and on every test |
+
+The summary Markdown file and the affected-objects JSON held none of this in the test run.
+
+So a run with `-MaesterReport` writes **two** folders into the run folder:
+
+- `maester`: the files exactly as Maester wrote them. Keep it for yourself. **Do not hand it over.**
+- `maester-to-share`: a copy of each file with those details removed, and a `README.txt` that lists what was removed, what was kept and any file that was left out. **Hand over this one.** The last lines of the run and `summary.md` say the same.
+
+What the copy changes:
+
+- **Removed** (the text `(removed)` is written in place of the value; the property stays, because Maester's HTML report reads these properties by name and the reader sees that something was taken out on purpose): the three names in `SystemInfo` and any other text there except the operating system's name and platform; `InvokeCommand`; `OutputFiles.OutputFolder`; in error records `ScriptStackTrace`, `PositionMessage`, `ScriptName`, `PSScriptRoot`, `PSCommandPath`.
+- **Cut to the file name**: `ScriptBlockFile` and the Markdown `Source` line become `...\Test.MP.CMMIG.1001.ps1`; the entries of `OutputFiles` become the file names.
+- **Shortened in all other text**: the run folder's full path is written relative to it (`.\maester\...`); the full path of any other local folder (the folder you ran from, this repository, Maester, the temporary folder, any user profile or home folder) is cut to its last part (`...\configmgr-migration`), the same idea as the pack's own message about a missing results file. Then the account name is replaced by `(user)` and the computer name by `(computer)`, as whole words in any letter case, and only for names of at least three characters.
+- **Kept**: everything about the tenant. Test results, the tenant's name and ID, the signed-in account and affected objects are the client's own data and belong in their report. Also kept: the operating system, the PowerShell version, the loaded modules, the time of the run. A path on another drive or share that appears in a result is kept, because it can be the tenant's own data.
+- **Everything else is left byte for byte.** The JSON is cleaned as text, string by string, so numbers, dates and the order of properties do not change. In the HTML only the packed data is replaced; the page around it is Maester's own.
+
+Limits, plainly:
+
+- **Checked against Maester 3.0.0 only**, with made-up data, by `tests\MaesterReport.OfflineRun.ps1` (no file of the copy may hold the account name, the computer name, the home folder or the run folder's path; the same test rows and results as the original; the HTML data still unpacks and reads as JSON). **When Maester changes what it writes, the files must be read again.** Until then, look through the copy before you hand it over. The cleaned HTML page has not been opened in a browser by a test.
+- An account called like an ordinary word (`admin`, `user`) is replaced wherever that word stands, also in a result text ("Intune (user) center"). `README.txt` says how often the name was replaced in running text. A name shorter than three characters is not replaced in running text.
+- The user domain is removed from `SystemInfo` but not searched for elsewhere: on a domain-joined computer it can equal the organization's name.
+- A file that cannot be cleaned safely is **left out** and named in `README.txt`, never half-cleaned: an HTML report that carries attachments (`Add-MtReportAttachment`), an Excel file, a file that still holds one of the names after cleaning.
+- If the cleaning fails as a whole, the run still succeeds, a warning says that no cleaned copy was written, and no half-made folder is left.
+- `maester-config.json` and `maester-packs.lock.json` in the folder you ran from are not part of the run folder and are not cleaned; do not share them.
+- The usual route above (`Invoke-Maester` by hand) makes **no** cleaned copy. Only the run script does.
+
 ## Run it
 
 From the repository folder, one command:

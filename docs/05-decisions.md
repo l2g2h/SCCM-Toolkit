@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what was decided, by whom, and the reason, so a later change can be weighed against it instead of rediscovering it. "Maintainer" is the repository owner. Entries marked **convention** were chosen by the assistant while building and have not been explicitly approved; they are the first things to question.
 
+## 2026-12-24
+
+- **Maester's own report names the computer and the account that ran it: warn and clean a copy** (maintainer). With `-MaesterReport`, Maester's files are kept exactly as written (folder `maester`), a cleaned copy is written beside them (folder `maester-to-share`), and the run says which one to hand over. Reason: a consultant who hands the run folder to a client would hand over their own user name, computer name and folder paths; changing Maester's files in place would hide what Maester wrote and lose the stack traces the consultant may need. Tenant data stays in the copy: it is the client's own. **Convention** (assistant, not yet approved): removed fields keep the text `(removed)` instead of disappearing; a file that cannot be cleaned safely is left out rather than half-cleaned; the user domain is not replaced in running text; the folder name `maester-to-share`. Details and limits: the pack's README.
+
 ## 2026-12-10
 
 - **Site documentation, layout** (maintainer): a page per group with a front page; the fields needed to rebuild or decide on the page and every property in the data files; written on every assessment run, with `-NoDocumentation` to skip.

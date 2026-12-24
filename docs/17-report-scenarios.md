@@ -44,4 +44,14 @@ Kept here as design points, not decisions. Each is something a real run will sho
 11. **Whether the scenario should also choose which checks run**, not only which reports are written (today: `-SiteOnly` and `-IntuneOnly` on the pack's run script).
 12. **Maester's own report** as one of the outputs of the CoManagement and Intune scenarios.
 
+## Maester's own report: what to hand over
+
+`Invoke-CmMigrationPack.ps1 -MaesterReport` writes Maester's own report into the run folder. The maintainer's decision of 2026-12-24 ("warn and clean a copy"):
+
+- `<run folder>\maester` holds the files as Maester wrote them. They name the computer and the account that ran the assessment and hold full local paths (in the JSON and the Markdown as text, in the HTML packed inside the page). **Keep it; do not hand it over.**
+- `<run folder>\maester-to-share` holds a copy with those details removed and a `README.txt`. **Hand over this folder.** Tenant data (results, tenant name and ID, the signed-in account) is kept: it is the client's own.
+- The files of the report set (`Export-SccmReportSet.ps1`) and the pack's own `results.json`, `results.csv` and `summary.md` never held those details.
+
+The exact list of what is removed, shortened and kept, and the limits, is in the pack's README ([Which folder to hand over](../maester-pack/configmgr-migration/README.md#which-folder-to-hand-over-maester-to-share-not-maester)). It was checked against Maester 3.0.0 with made-up data only and must be checked again when Maester changes its files.
+
 Nothing on this page has been used on a real engagement yet.
