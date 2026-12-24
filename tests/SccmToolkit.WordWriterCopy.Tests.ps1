@@ -50,8 +50,9 @@ Describe 'The copied Word writer matches its recorded source' {
         foreach ($file in $script:Record.Files) { $own | Should -Not -Contain $file.Function }
     }
     It 'notices a change (the check itself works)' {
-        $text = $script:Copied[0].Extent.Text
-        (& $script:SourceHash ($text + ' ')) | Should -Not -Be (& $script:SourceHash $text)
-        (& $script:SourceHash ($text -replace "`n", "`r`n")) | Should -Be (& $script:SourceHash ($text -replace "`r`n", "`n"))
+        # The same text with line feeds and with carriage returns must give one hash; one added space another.
+        $lineFeeds = $script:Copied[0].Extent.Text -replace "`r`n", "`n"
+        (& $script:SourceHash ($lineFeeds + ' ')) | Should -Not -Be (& $script:SourceHash $lineFeeds)
+        (& $script:SourceHash ($lineFeeds -replace "`n", "`r`n")) | Should -Be (& $script:SourceHash $lineFeeds)
     }
 }
