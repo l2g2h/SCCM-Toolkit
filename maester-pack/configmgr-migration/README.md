@@ -2,7 +2,7 @@
 
 The Microsoft 365 half of the SCCM-Toolkit assessment. The `SccmToolkit` module in this repository reads the on-premises site; this pack reads what Intune and Microsoft Entra ID see of the same devices. It is a pack for [Maester](https://github.com/maester365/maester) 3.0 or later and only reads.
 
-Status: version 0.5.5. Thirty-one tests of Intune and Microsoft Entra ID (twenty-four new code, seven that run an existing Maester test) and fifty-six that show an imported site assessment (see "The imported site assessment" below). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
+Status: version 0.5.6. Thirty-one tests of Intune and Microsoft Entra ID (twenty-four new code, seven that run an existing Maester test) and fifty-six that show an imported site assessment (see "The imported site assessment" below). **Not yet run against a tenant.** Validated with Maester's own checker (`Test-MtPack`: valid, risk Low) and run offline against made-up devices.
 
 ## What it tests
 
@@ -30,7 +30,7 @@ One pack, one code (`CMMIG`), themes as number ranges:
 | MP.CMMIG.3001 | Windows devices in Microsoft Entra ID, counted by join type | Information: always passes | SCT.JOIN.001 |
 | MP.CMMIG.3002 | Enabled Windows device objects are not stale (90 days) | Pass, or Investigate with counts | |
 | MP.CMMIG.3003 | An assigned Intune policy turns on cloud Kerberos trust for Windows Hello for Business | Pass, or Investigate when none is found or assigned (Group Policy may be doing it) | Device check SCT.DEV.019 |
-| MP.CMMIG.3004 | Users synchronised from Active Directory, counted | Information: always passes | |
+| MP.CMMIG.3004 | Users synchronized from Active Directory, counted | Information: always passes | |
 | MP.CMMIG.3005 | No enabled Windows device is still hybrid joined | Pass, or Investigate with the count; Skipped with no devices | SCT.JOIN.001 |
 | MP.CMMIG.4001 | Devices with no compliance policy are marked not compliant | Runs Maester's MT.1054 | |
 | MP.CMMIG.4002 | A Windows compliance policy exists and is assigned | Pass or Fail | SCT.COMGMT.002 |
@@ -237,10 +237,10 @@ Rules Maester's checker enforces, learned the hard way in the maintainer's other
 
 - Anything against a real tenant.
 - That `configurationManagerClientHealthState` is filled when Intune devices are listed (it is a beta property). If it is not, test 2003 shows every device as "unknown".
-- The exact set of `managementAgent` values a tenant returns. Unrecognised values are counted under "Other".
+- The exact set of `managementAgent` values a tenant returns. Unrecognized values are counted under "Other".
 - The Graph shapes the 1xxx and 4xxx tests read (enrollment restrictions, Enrollment Status Page, compliance policies, update rings, Win32 apps, Autopilot profiles) are from general knowledge of Microsoft Graph and from what the reference tools read; only the automatic enrollment policy was confirmed on Microsoft Learn.
 - That the standard `Connect-Maester` sign-in already asks for the pack's permissions. The run script warns when the session lacks them.
 
-## Licence
+## License
 
 MIT. See [LICENSE](LICENSE).

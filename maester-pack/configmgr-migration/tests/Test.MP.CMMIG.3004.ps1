@@ -1,17 +1,17 @@
 ﻿function Test-CmMigrationSyncedUser {
     <#
     .SYNOPSIS
-    Shows whether the directory still synchronises from Active Directory and how many users come from it. Information only.
+    Shows whether the directory still synchronizes from Active Directory and how many users come from it. Information only.
 
     .DESCRIPTION
     READS: the organization object (onPremisesSyncEnabled, onPremisesLastSyncDateTime) and the users whose
     onPremisesSyncEnabled is true (ids only, counted).
-    DECIDES: nothing. It always passes with severity Info: synchronised users are normal during a migration.
+    DECIDES: nothing. It always passes with severity Info: synchronized users are normal during a migration.
     Investigate when the read fails.
     #>
     [MaesterTest(
         Id = 'MP.CMMIG.3004',
-        Title = 'Users synchronised from Active Directory are counted.',
+        Title = 'Users synchronized from Active Directory are counted.',
         Product = 'Configuration Manager migration',
         Feature = 'Identity',
         Area = 'Identity',
@@ -31,7 +31,7 @@
         if ($null -ne $organization -and $organization.onPremisesLastSyncDateTime) { $last = ([datetime]$organization.onPremisesLastSyncDateTime).ToUniversalTime().ToString('yyyy-MM-dd') + ' (UTC)' }
         $state = 'off'
         if ($syncOn) { $state = 'on' }
-        $text = "Directory synchronisation from Active Directory is **$state**.`n`n| What | Value |`n| --- | --- |`n| Last synchronisation | $last |`n| Users synchronised from Active Directory | $($synced.Count) |`n"
+        $text = "Directory synchronization from Active Directory is **$state**.`n`n| What | Value |`n| --- | --- |`n| Last synchronization | $last |`n| Users synchronized from Active Directory | $($synced.Count) |`n"
         if ($synced.Count -gt 0) {
             $text += "`nThese accounts are mastered in Active Directory: their passwords, groups and attributes are still managed there. Retiring Active Directory means converting them to cloud accounts first. Devices are a separate question (tests 3001 and 3005)."
         }

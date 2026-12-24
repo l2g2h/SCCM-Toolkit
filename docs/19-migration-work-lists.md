@@ -40,13 +40,13 @@ Collection synchronization is Microsoft's own feature: https://learn.microsoft.c
 
 ## Tools others publish for the packaging work
 
-The toolkit lists the work; it does not package or upload applications. These do, and are named here as pointers only. **Read each tool's licence yourself before you use it, above all for paid or customer work. Nothing here is legal advice, and no code from them is in this toolkit.**
+The toolkit lists the work; it does not package or upload applications. These do, and are named here as pointers only. **Read each tool's license yourself before you use it, above all for paid or customer work. Nothing here is legal advice, and no code from them is in this toolkit.**
 
-| Tool | What it does | Licence, as its repository stated it when read (2026-12-11) |
+| Tool | What it does | License, as its repository stated it when read (2026-12-11) |
 |---|---|---|
-| Win32 App Migration Tool, by Ben Whitmore: https://github.com/byteben/Win32App-Migration-Tool | Reads applications and deployment types from the site, builds `.intunewin` files and creates the Win32 apps in Intune | Its own "Non-Commercial Licence" from version 3.0.06; earlier versions 2.0.20 to 3.0.03 were released under the GNU GPL. Check which applies to your use |
+| Win32 App Migration Tool, by Ben Whitmore: https://github.com/byteben/Win32App-Migration-Tool | Reads applications and deployment types from the site, builds `.intunewin` files and creates the Win32 apps in Intune | Its own "Non-Commercial License" from version 3.0.06; earlier versions 2.0.20 to 3.0.03 were released under the GNU GPL. Check which applies to your use |
 | IntuneWin32App, by MSEndpointMgr: https://github.com/MSEndpointMgr/IntuneWin32App | PowerShell module to create, upload and assign Win32 apps through Microsoft Graph | MIT |
-| Microsoft Win32 Content Prep Tool: https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool | Microsoft's tool that wraps a setup folder into an `.intunewin` file | Microsoft's own licence terms, in its repository |
+| Microsoft Win32 Content Prep Tool: https://github.com/microsoft/Microsoft-Win32-Content-Prep-Tool | Microsoft's tool that wraps a setup folder into an `.intunewin` file | Microsoft's own license terms, in its repository |
 
 ## Not built
 

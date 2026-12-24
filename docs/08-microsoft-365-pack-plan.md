@@ -70,7 +70,7 @@ Row 7 pairs with on-premises check SCT.COMGMT.002: the site says which workloads
 | 12 | Stale Windows device objects (no sign-in for N days) | New | Entra devices: `approximateLastSignInDateTime` |
 | 12a | Cloud Kerberos trust for Windows Hello for Business is turned on by an assigned policy (built 2026-12-08: 3003) | New | Settings catalog policy settings and custom profile OMA-URI rows; Investigate when none, because Group Policy is not visible to Graph |
 
-| 12b | Users synchronised from Active Directory, counted (built 2026-12-08: 3004) | New, information | `organization` and `users` filtered on `onPremisesSyncEnabled` |
+| 12b | Users synchronized from Active Directory, counted (built 2026-12-08: 3004) | New, information | `organization` and `users` filtered on `onPremisesSyncEnabled` |
 | 12c | No enabled Windows device is still hybrid joined (built 2026-12-08: 3005) | New | Entra devices: `trustType` |
 
 Row 11 pairs with on-premises check SCT.JOIN.001. Row 12a pairs with device check SCT.DEV.019, which reads the ticket on the device (`dsregcmd /status`, `CloudTgt`).

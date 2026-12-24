@@ -1716,7 +1716,7 @@ Describe 'Get-SctLeftBehind' {
         $script:LeftRows = @(
             [pscustomobject]@{ Id = 'MP.CMMIG.2001'; Result = 'Passed'; Detail = "Intune lists 6 Windows devices.`n`n| Managed by | Devices |`n| --- | --- |`n| Configuration Manager and Intune (co-managed) | 3 |`n| Configuration Manager only, shown through tenant attach | 1 |`n| Intune only | 2 |`n| Other or unknown | 0 |"; Recommendation = '' }
             [pscustomobject]@{ Id = 'MP.CMMIG.3005'; Result = 'Investigate'; Detail = '2 of 4 enabled Windows devices (50%) are Microsoft Entra hybrid joined. Each still needs a domain controller.'; Recommendation = 'Plan the move of each device.' }
-            [pscustomobject]@{ Id = 'MP.CMMIG.3004'; Result = 'Passed'; Detail = "Directory synchronisation from Active Directory is **off**.`n`n| What | Value |`n| --- | --- |`n| Last synchronisation | never |`n| Users synchronised from Active Directory | 0 |"; Recommendation = '' }
+            [pscustomobject]@{ Id = 'MP.CMMIG.3004'; Result = 'Passed'; Detail = "Directory synchronization from Active Directory is **off**.`n`n| What | Value |`n| --- | --- |`n| Last synchronization | never |`n| Users synchronized from Active Directory | 0 |"; Recommendation = '' }
             [pscustomobject]@{ Id = 'MP.CMMIG.4014'; Result = 'Passed'; Detail = '3 Group Policy object(s) have been imported into Group Policy analytics; 2 of them were linked.'; Recommendation = '' }
             [pscustomobject]@{ Id = 'MP.CMMIG.4016'; Result = 'Passed'; Detail = '34 setting(s) in 2 of 3 imported Group Policy object(s) have no Intune equivalent according to Group Policy analytics.'; Recommendation = '' }
         )
@@ -1760,7 +1760,7 @@ Describe 'Get-SctLeftBehind' {
         (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.2001.ps1') -Raw) | Should -Match ([regex]::Escape('(co-managed) | $($counts.CoManaged) |'))
         (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.2001.ps1') -Raw) | Should -Match ([regex]::Escape('tenant attach | $($counts.TenantAttachedOnly) |'))
         (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.3005.ps1') -Raw) | Should -Match ([regex]::Escape('"$($hybrid.Count) of $($devices.Count) enabled Windows devices'))
-        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.3004.ps1') -Raw) | Should -Match ([regex]::Escape('Users synchronised from Active Directory | $($synced.Count) |'))
+        (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.3004.ps1') -Raw) | Should -Match ([regex]::Escape('Users synchronized from Active Directory | $($synced.Count) |'))
         (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.4014.ps1') -Raw) | Should -Match ([regex]::Escape('"No Group Policy object has been imported'))
         (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.4016.ps1') -Raw) | Should -Match ([regex]::Escape('"Intune supports every setting'))
         (Get-Content -LiteralPath (Join-Path $tests 'Test.MP.CMMIG.4016.ps1') -Raw) | Should -Match ([regex]::Escape('"$sum setting(s) in $($rows.Count) of $($reports.Count) imported'))

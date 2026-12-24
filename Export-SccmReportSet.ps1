@@ -13,10 +13,10 @@ WHAT IT DOES, in numbered steps shown on screen:
 
 THREE SCENARIOS (the maintainer's decision, 2026-12-08: different engagements need different reports):
   Site          a Configuration Manager assessment alone. Needs -ResultPath.
-  CoManagement  the site AND Intune, for an organisation that is co-managed or moving. Needs -ResultPath and
+  CoManagement  the site AND Intune, for an organization that is co-managed or moving. Needs -ResultPath and
                 -PackResultPath. Adds the side-by-side page (combined.html), the Intune page (intune.html) and
                 a section on the Intune tests that need attention to the Word document.
-  Intune        Intune and Microsoft Entra alone, for an organisation that has left Configuration Manager.
+  Intune        Intune and Microsoft Entra alone, for an organization that has left Configuration Manager.
                 Needs -PackResultPath. Writes the Intune page with its "Left behind" section, a Word document
                 (Intune.docx) and, when given, the device report. No site pages.
 Without -Scenario the script picks one from the files you give: both = CoManagement, only -ResultPath = Site,
@@ -214,7 +214,7 @@ Write-Step '[2/6] Findings page and site documentation'
 $rows | Export-SctHtmlReport -Path (Join-Path $Path 'findings.html') -Title $Title | Out-Null
 $files.Add([pscustomobject]@{ File = 'findings.html'; Text = 'Findings'; About = 'Every site check, the ones that need attention first.' })
 Export-SctSiteDocumentation -Result $rows -Path $Path | Out-Null
-$files.Add([pscustomobject]@{ File = 'site-documentation.html'; Text = 'Site documentation'; About = 'What is on the site, by area, without judgement. The same content as data: site-documentation.json.' })
+$files.Add([pscustomobject]@{ File = 'site-documentation.html'; Text = 'Site documentation'; About = 'What is on the site, by area, without judgment. The same content as data: site-documentation.json.' })
 
 Write-Step '[3/6] Combined page with the Intune results'
 if ($PackResultPath) {

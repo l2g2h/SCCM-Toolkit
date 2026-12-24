@@ -562,7 +562,7 @@ Counts clients by client version.
 - **Reads**: SMS_R_System where Client = 1: ClientVersion.
 - **Decides**: always Info, with a count per version, most common first.
 - **Why**: shows how current the installed clients are before they are removed or co-managed. Many versions, or versions far behind the site, usually mean client upgrades are not reaching devices.
-- **Note**: NOT VERIFIED against the console. The property was seen on a live 2603 site. Reads one row per client, so it takes longer on a large site. No judgement is made on which versions are too old.
+- **Note**: NOT VERIFIED against the console. The property was seen on a live 2603 site. Reads one row per client, so it takes longer on a large site. No judgment is made on which versions are too old.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/core/clients/manage/upgrade/upgrade-clients-for-windows-computers
 
 ## SCT.INV.001 Sites in the hierarchy
@@ -646,7 +646,7 @@ Counts boot images, operating system images and driver packages.
 - **Reads**: SMS_BootImagePackage, SMS_ImagePackage, SMS_OperatingSystemInstallPackage and SMS_DriverPackage (whole objects: naming properties fails on SMS_BootImagePackage).
 - **Decides**: always Info with the four counts. The two boot images Configuration Manager creates at setup are shown apart.
 - **Why**: none of these carry over. They go away with operating system deployment and are listed so the size of what is being retired is on record.
-- **Note**: NOT VERIFIED against the console. Boot images were read on a live 2603 site (two, both created at setup); that site has no operating system image, upgrade package or driver package, so those three reads returned no row there. A setup boot image is recognised by DefaultImage being true.
+- **Note**: NOT VERIFIED against the console. Boot images were read on a live 2603 site (two, both created at setup); that site has no operating system image, upgrade package or driver package, so those three reads returned no row there. A setup boot image is recognized by DefaultImage being true.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images
 
 ## SCT.CLOUD.003 Microsoft Entra tenants and app registrations connected to the site
@@ -694,7 +694,7 @@ Counts the scripts in the Run Scripts library and how many are approved.
 - **Reads**: SMS_Scripts: ScriptName, ApprovalState, Author. Built-in rows (author "Microsoft", or the CMPivot script) are counted apart from the site's own.
 - **Decides**: always Info. A count of 0 when the library holds no script of the site's own.
 - **Why**: Run Scripts is how many teams do on-demand fixes. Each script people still rely on needs a new home in Intune (a platform script or a Remediation run on demand) before the site is retired.
-- **Note**: NOT VERIFIED. The class name SMS_Scripts was confirmed on a live 2603 site (SMS_Script is not a class there); no row and no property of it has been seen. The approval numbers used (0 = waiting, 1 = declined, 3 = approved) and the way built-in rows are recognised are assumptions. The result holds script names.
+- **Note**: NOT VERIFIED. The class name SMS_Scripts was confirmed on a live 2603 site (SMS_Script is not a class there); no row and no property of it has been seen. The approval numbers used (0 = waiting, 1 = declined, 3 = approved) and the way built-in rows are recognized are assumptions. The result holds script names.
 - **Microsoft source**: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts
 
 ## SCT.REPL.009 Endpoint Protection and antimalware policies

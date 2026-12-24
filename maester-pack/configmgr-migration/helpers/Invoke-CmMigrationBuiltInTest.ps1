@@ -7,7 +7,7 @@
     Maester already checks many settings that matter for a Configuration Manager migration. Instead of writing
     those checks a second time, a test in this pack calls this helper with the IDs of Maester's tests.
     The helper runs them through Maester's engine (Invoke-MtTest -Id, the supported way for a pack
-    test to call a built-in test), which applies each test's own connection and licence requirements.
+    test to call a built-in test), which applies each test's own connection and license requirements.
 
     With several IDs the worst outcome wins: any failure fails the calling test, otherwise any
     Investigate makes it Investigate, otherwise it passes when at least one test passed. Tests that
