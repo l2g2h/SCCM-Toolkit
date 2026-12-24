@@ -39,7 +39,7 @@ It is read-only: one `SELECT` per listing through the module's single reader, pl
 |---|---|
 | `index.html` | The front page: every listing, its row count, whether it could be read, why it matters for a migration |
 | `rebuild-in-intune.html` | Applications with deployment types and detection, packages and programs, task sequences and their steps, scripts, configuration items, baselines, configuration policies, antimalware policies, boot images, operating system images, driver packages |
-| `who-gets-what.html` | Collections, their membership rules and maintenance windows, deployments, client settings and every value of the default and custom ones |
+| `who-gets-what.html` | Collections, their membership rules and maintenance windows, deployments, client settings and every value of the custom ones (the default object holds no values in the SMS Provider; the site-wide defaults are under "Site-wide client settings" on the site page) |
 | `windows-updates.html` | Synchronization, software update point settings, products and classifications, update groups, deployment packages, automatic deployment rules and servicing plans, third-party catalogs |
 | `the-site.html` | Sites, site settings, site features, cloud services, tenants and app registrations, site system roles and every setting of each, site-wide client settings (client push), distribution points, boundaries, boundary groups, discovery method settings, administrators, security roles, maintenance tasks, updates and servicing history, forests |
 | `data\<listing>.csv` | The columns shown on the page, for Excel: the work lists |
@@ -77,6 +77,15 @@ One chapter per group, one table per listing, with a table up front of what was 
 ## Secrets are never kept
 
 A property whose name contains `password`, `secret`, `credential` or `privatekey` is never written, on a page or in a data file: only "(set, not shown)" or "(not set)". The app registrations listing asks the site for three named fields only (ID, client app or not, when the secret expires). Command lines of programs and task sequence steps are shown as stored, and those can carry keys: treat the output as confidential.
+
+## First read from a live site (2026-12-24)
+
+A lab site on version 2603 was read with site module 0.21.0: all 44 listings were read, none was unreadable and no
+page column was missing. 23 listings had rows and 21 were empty, because the lab has no applications, task
+sequences, baselines, deployments, custom client settings, update groups and the like. So the class and column
+names of the empty ones are still unproven on a live site. One fault was found and fixed (the default client
+settings object has no values to list). The pages and Word files of that run have not yet been compared with the
+console row by row.
 
 ## Names checked against Microsoft's reference (2026-12-10)
 

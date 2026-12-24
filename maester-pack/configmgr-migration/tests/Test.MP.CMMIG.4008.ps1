@@ -17,6 +17,6 @@
     [OutputType([bool])]
     param()
 
-    # Maester already checks this. Its engine decides whether the test can run (connections, licences).
+    # Maester already checks this. Its engine decides whether the test can run (connections, licenses).
     return Invoke-CmMigrationBuiltInTest -Id 'MT.1177'
 }

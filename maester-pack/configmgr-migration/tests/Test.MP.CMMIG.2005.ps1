@@ -7,7 +7,7 @@
     READS: device enrollment configurations of type deviceComanagementAuthorityConfiguration (the Intune page
     Devices > Enrollment > Windows > Co-management settings) with their assignments.
     DECIDES: nothing. It always passes with severity Info, because the policy is only needed when new Autopilot
-    devices should get the Configuration Manager client; an organisation going to Intune only does not want one.
+    devices should get the Configuration Manager client; an organization going to Intune only does not want one.
     Whether a missing policy should fail is the maintainer's decision and is still open.
     Investigate when the read fails.
     #>

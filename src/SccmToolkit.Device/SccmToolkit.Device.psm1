@@ -51,7 +51,7 @@ $script:SctDeviceDefault = [ordered]@{
     ResultShare              = ''    # \\server\share to copy the results file to. Empty = off.
     ResultUri                = ''    # https address to post the results to as JSON. Empty = off.
 }
-$script:SctDeviceVersion = '0.5.0'
+$script:SctDeviceVersion = '0.5.1'
 
 # =====================================================================================================
 # 2. Tables
@@ -457,7 +457,7 @@ function New-SctDeviceResult {
     Builds the result row every device check returns. Same status words as the site checks.
     .DESCRIPTION
     Pass = looked, nothing to do. Warning = needs a decision or cleanup. Fail = broken now. Info = a fact, no
-    judgement. Investigate = the check could not read what it needs. Skipped = nothing to judge on this device
+    judgment. Investigate = the check could not read what it needs. Skipped = nothing to judge on this device
     (for example the Configuration Manager client is not installed).
     #>
     [CmdletBinding()]
@@ -587,7 +587,7 @@ function Test-SctDeviceWmiRepository {
     .DESCRIPTION
     READS: output of winmgmt.exe /verifyrepository.
     DECIDES: Pass when the output says the repository is consistent. Fail when it says inconsistent. Investigate
-    for any other output (for example a Windows display language this check does not recognise).
+    for any other output (for example a Windows display language this check does not recognize).
     WHY: the client keeps its state in WMI; a damaged repository breaks inventory, policy and deployments.
     .NOTES
     Repair: WmiRepository (only when named). The wording match is English only. Not yet run on a real device.
@@ -606,7 +606,7 @@ function Test-SctDeviceWmiRepository {
     if ($text -match '(?i)is consistent') {
         return New-SctDeviceResult -Id $id -Name $name -Status Pass -Source $src -Data $data -Summary 'Windows reports the WMI repository as consistent.'
     }
-    New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Data $data -Summary "The repository check gave an answer this check does not recognise: $text"
+    New-SctDeviceResult -Id $id -Name $name -Status Investigate -Source $src -Data $data -Summary "The repository check gave an answer this check does not recognize: $text"
 }
 
 function Test-SctDeviceSiteAssignment {
@@ -1530,7 +1530,7 @@ function Repair-SctDeviceWmiRepository {
     .DESCRIPTION
     CHANGES: Windows rebuilds its WMI repository, keeping what it can read. Belongs to check SCT.DEV.003.
     .NOTES
-    The heaviest repair here. Microsoft documents the switch; whether to use it on a given device is a judgement
+    The heaviest repair here. Microsoft documents the switch; whether to use it on a given device is a judgment
     for the person who names it. Not yet run on a real device.
     .LINK
     https://learn.microsoft.com/windows/win32/wmisdk/winmgmt

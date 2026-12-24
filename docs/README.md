@@ -9,7 +9,7 @@ Written so that someone who has never seen this project, including the maintaine
 | [03-checks.md](03-checks.md) | Every check: what it reads, how it decides, why it matters |
 | [04-maintaining.md](04-maintaining.md) | How to add or change a check, test, release, and the traps already hit |
 | [05-decisions.md](05-decisions.md) | The design decisions, when they were made and why |
-| [06-sources-and-licences.md](06-sources-and-licences.md) | Where the ideas came from, and the rules for reusing other people's code |
+| [06-sources-and-licenses.md](06-sources-and-licenses.md) | Where the ideas came from, and the rules for reusing other people's code |
 | [07-status-and-roadmap.md](07-status-and-roadmap.md) | What is verified, what is not, what is held, what comes next |
 | [08-microsoft-365-pack-plan.md](08-microsoft-365-pack-plan.md) | The Intune and Microsoft Entra half, as a Maester pack: what Maester already tests, the gap, 23 proposed rows, which are built |
 | [09-device-side-plan.md](09-device-side-plan.md) | Research only, nothing built: readiness checks on the device, client removal, update scan source clean-up, and how the community delivers them |

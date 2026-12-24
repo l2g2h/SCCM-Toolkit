@@ -1,8 +1,8 @@
-Shows whether Microsoft Entra ID still synchronises from on-premises Active Directory, when it last did, and how many user accounts come from Active Directory.
+Shows whether Microsoft Entra ID still synchronizes from on-premises Active Directory, when it last did, and how many user accounts come from Active Directory.
 
-This is an information row. It always passes. Synchronised users are normal while a migration is under way; the number is the size of the identity work that remains before Active Directory can be retired.
+This is an information row. It always passes. Synchronized users are normal while a migration is under way; the number is the size of the identity work that remains before Active Directory can be retired.
 
-Why it matters for a migration: moving devices off Active Directory is only half of leaving it. While users are mastered there, domain controllers and the synchronisation server have to stay.
+Why it matters for a migration: moving devices off Active Directory is only half of leaving it. While users are mastered there, domain controllers and the synchronization server have to stay.
 
 No user names are listed.
 

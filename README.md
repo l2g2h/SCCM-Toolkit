@@ -6,7 +6,7 @@ Status: first trial. Fifty-five checks. Unit tested with made-up data and run on
 
 **Microsoft 365 half:** a Maester pack in [maester-pack/configmgr-migration](maester-pack/configmgr-migration/README.md) reads what Intune and Microsoft Entra ID see of the same devices (thirty-one tests; run with `.\Invoke-CmMigrationPack.ps1`). The same pack can also show this site assessment's results as Maester rows (fifty-six imported tests; `-SiteResultsPath`), so both halves appear in one place.
 
-**Documentation:** start at [docs/README.md](docs/README.md). It covers what this is and why, how to run it and read the output, every check, how to maintain and extend it, the design decisions, the licence rules, and what is and is not verified. Every command also has built-in help: `Get-Help Invoke-SctAssessment -Full`.
+**Documentation:** start at [docs/README.md](docs/README.md). It covers what this is and why, how to run it and read the output, every check, how to maintain and extend it, the design decisions, the license rules, and what is and is not verified. Every command also has built-in help: `Get-Help Invoke-SctAssessment -Full`.
 
 ## On the device: checks, repairs and client removal
 
@@ -137,6 +137,6 @@ Results contain server names and site codes. Keep result files out of this repos
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
-## Licence
+## License
 
 MIT. See [LICENSE](LICENSE).

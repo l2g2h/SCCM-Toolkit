@@ -4,11 +4,66 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 **Pull request numbers:** this repository was recreated on 2026-12-10 in Git's standard format (the Maester pack index could not fetch the first one, which used SHA-256). Pull requests 1 to 35 named below and in the documents, and the first two releases, are in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive); numbering started again at 1 here. See `docs/04-maintaining.md`, "Where the early history is".
 
-## The copied Word writer is checked by a test (unreleased)
+## First lab run: one fault fixed (unreleased, in site module 0.21.1)
 
-- `src/SccmToolkit.Word/SctWordWriter.source.json` records where the five copied writer functions come from (source,
-  commit, licence) and the SHA-256 of each source file. `tests/SccmToolkit.WordWriterCopy.Tests.ps1` fails when a
-  copied function differs from it. No function and no document changed.
+- The first run on a live site (a lab site on version 2603, 2026-12-24) read all 44 documentation listings with no
+  listing unreadable and no missing property, and all 56 checks and 26 device checks ran without an error row.
+- Fixed: the listing of client setting values showed one error row for the default client settings ("The property
+  'AgentConfigurations' cannot be found"). The default object holds no values in the SMS Provider, as Microsoft's
+  reference says; it now gives no row and no error, and the listing's text says where the site-wide defaults are.
+- The listing of collection membership rules now says that built-in collections are left out on purpose.
+- Still unproven on a live site: every listing that was empty in the lab (applications, task sequences, baselines,
+  deployments, custom client settings and others), and four device checks whose lab results need a closer look
+  (SCT.DEV.011, 015, 022, 024).
+
+## American spelling throughout (unreleased): site module 0.21.1, device module 0.5.1, Word module 0.5.1, pack 0.5.6
+
+- Maintainer's decision, 2026-12-24: American English everywhere, in result texts, reports, documents, help, the
+  docs and this changelog's older entries (license, organization, synchronized, recognized, color, judgment,
+  enroll and their forms). About 170 words in 43 files. No check logic changed.
+- The text of Intune test 3004 now reads "Users synchronized from Active Directory"; the "Left behind" section
+  that reads that text, and its test, changed with it. A results file written by an older version of the pack
+  shows that line as "Could not tell" in a newer report: run the pack again.
+- The page `docs/06-sources-and-licenses.md` is now `docs/06-sources-and-licenses.md` (its web address changed).
+- Not changed: the text of the seven copied Word writer functions (they must match their source) and the LICENSE
+  file.
+
+## Maester's own report: a copy to hand over (unreleased)
+
+- Maester's own report files name the computer and the account that ran the assessment and hold full local paths
+  (in the JSON and Markdown as text, in the HTML packed inside the page). `Invoke-CmMigrationPack.ps1
+  -MaesterReport` now keeps Maester's folder `maester` exactly as written and adds a folder `maester-to-share`
+  beside it: the same files with those details removed (fields set to "(removed)", local paths cut to their last
+  part, the account and computer name replaced) and a `README.txt` listing what was removed and kept. Tenant data
+  is kept. The run and `summary.md` say which folder to hand over. A file that cannot be cleaned safely is left
+  out; a failure of the cleaning does not fail the run.
+- Checked against Maester 3.0.0 with made-up data only (`tests\MaesterReport.OfflineRun.ps1`); to be re-checked when
+  Maester changes its files.
+- Also fixed: `Get-Help .\Invoke-CmMigrationPack.ps1` showed no help text because one help line began with
+  ".gitignore".
+
+## Word module 0.5.0: the look of the Secure Score set, clickable links, and a test for the copied writer (unreleased; not yet opened in Microsoft Word)
+
+- **Cover and branding** (maintainer's decision, 2026-12-24): the three Word documents start with a cover page (cover
+  picture, title, site code, "Prepared by ... for ...", date) and take their name, picture and accent color from
+  the same branding file as the Secure Score documents of l2g2h/maester-secure-score (PreparedBy, CoverImage,
+  CoverImageWidthInches, AccentColor). New parameters `-BrandingFile` and `-CoverImage` on `Export-SctWordReport`,
+  `Export-SctIntuneWordReport` and `Export-SctSiteWordDocument`; `Export-SccmReportSet.ps1` takes `-BrandingFile`,
+  `-CoverImage` and `-AccentColor` and brands the whole set. With none of them the cover has the title and the date.
+  A made-up example: `samples/branding.sample.json`.
+- **Clickable links** (maintainer's decision, 2026-12-24): a web address in "What to do", "What was found", "Left
+  behind" and the explanation above a site documentation listing is a real hyperlink; a markdown link shows its
+  title. The related links of an Intune test's page are now printed under "Read more:".
+- **Copied writer, checked by a test**: `src/SccmToolkit.Word/SctWordWriter.source.json` records where the seven
+  copied writer functions come from (source, commit, license) and the SHA-256 of each source file;
+  `tests/SccmToolkit.WordWriterCopy.Tests.ps1` fails when a copied function differs from it. `Get-MtWordLink` and
+  `Get-MtWordImageSize` were added to the copy, unchanged. The cover and branding code is this module's own.
+- **Changed for readers**: the report starts on page two; the footer is the title and the page number and no
+  longer names who prepared the document; a branding file that is not valid JSON stops the command.
+- Project rule (maintainer, 2026-12-24): every project builds its own Word documents from its own repository with
+  a copy of this writer.
+- Not verified: no document opened in Microsoft Word; schema-checked and rendered with LibreOffice from made-up
+  data only.
 
 ## Migration work lists: site module 0.21.0 (not yet built from a live site)
 
@@ -16,7 +71,7 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   and packages, collections, policies and settings, task sequences), each row with what the site knows of its use,
   a suggested route, and an empty "Keep?" column for the customer's teams. Written to `<run folder>\work-lists`
   (page, workbook, CSV per list) by every run. `docs/19-migration-work-lists.md`, which also points to tools others
-  publish for the packaging work, with a note to read each licence.
+  publish for the packaging work, with a note to read each license.
 - When the deployments could not be read the lists say "Unknown" and never suggest retiring anything.
 
 ## A one-command lab run; listings checked against Microsoft's reference (unreleased)
@@ -104,7 +159,7 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
   rows carry only a pointer to the check reference: a "what to do" per site check is not written yet.
 - **"Left behind"** (maintainer's choice of lines, 2026-12-09): new `Get-SctLeftBehind` and `Export-SctIntuneReport
   -IncludeLeftBehind [-DeviceResultPath]`. Five lines, each Done, Still to do, Could not tell or Not checked: devices
-  still tied to the site, devices still hybrid joined, users still synchronised, Group Policy not carried over,
+  still tied to the site, devices still hybrid joined, users still synchronized, Group Policy not carried over,
   Configuration Manager client still installed (from device results). No new read of the tenant: the numbers come from
   the wording of tests 2001, 3004, 3005, 4014 and 4016, which a unit test pins.
 - **Word.** New `Export-SctIntuneWordReport` (Intune.docx: cover, counts, left behind, what needs attention with what to
@@ -186,7 +241,7 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 ## Pack 0.4.0 and site module 0.14.1 (unreleased, not yet run against a tenant)
 
 - Eight new pack tests: `MP.CMMIG.2005` (co-management settings policies for Autopilot, information), `3004` (users
-  synchronised from Active Directory, information), `3005` (no enabled Windows device is still hybrid joined),
+  synchronized from Active Directory, information), `3005` (no enabled Windows device is still hybrid joined),
   `4012` (a Windows antivirus policy is assigned), `4013` (scripts and Remediations, information), and three that
   read Intune's Group Policy analytics: `4014` (anything imported), `4015` (share supported per object,
   information), `4016` (settings with no equivalent, information). 31 tests.
@@ -381,11 +436,11 @@ Seven checks on data Microsoft documents (31 checks in total). Check Ids in new 
 
 ## 0.7.1 (2026-12-04)
 
-Documentation and comments only; no change in behaviour.
+Documentation and comments only; no change in behavior.
 
 - Full help (`Get-Help <command> -Full`) for every function: what each check reads, how it decides, why it matters, what is not verified.
 - Comments in the module: a layout guide and rules at the top, and a note at each line that is not obvious.
-- New `docs/` folder (overview, usage, check reference, maintaining, decisions, sources and licences, status and roadmap), `CONTRIBUTING.md` and this file.
+- New `docs/` folder (overview, usage, check reference, maintaining, decisions, sources and licenses, status and roadmap), `CONTRIBUTING.md` and this file.
 
 ## 0.7.0 (2026-12-04) - pull request 8
 

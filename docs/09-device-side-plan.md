@@ -2,7 +2,7 @@
 
 Status: **research only. Nothing on this page is built.** It records what was read on 2026-12-07 so the maintainer can decide the shape before any code is written. Everything else in this repository runs against the site or the tenant; this is the part that would run on each Windows device.
 
-Sources: Microsoft Learn (linked where used) and a reading of how community client health and client removal tools work. Ideas only; no code was copied. Licence notes for those tools are in [06-sources-and-licences.md](06-sources-and-licences.md).
+Sources: Microsoft Learn (linked where used) and a reading of how community client health and client removal tools work. Ideas only; no code was copied. License notes for those tools are in [06-sources-and-licenses.md](06-sources-and-licenses.md).
 
 ## Part 1: checks on the device
 
@@ -22,7 +22,7 @@ They exist to keep the Configuration Manager client working. This project has th
 | Candidate | What it would read on the device | Why it matters |
 |---|---|---|
 | Enrolled in Intune | MDM enrollment state (`dsregcmd /status`, enrollment registry keys) | A device that is not enrolled before its client is removed is unmanaged |
-| Join state | `dsregcmd /status`: Entra joined, hybrid joined, domain joined only | Domain-only devices cannot enrol by themselves |
+| Join state | `dsregcmd /status`: Entra joined, hybrid joined, domain joined only | Domain-only devices cannot enroll by themselves |
 | Co-management workloads as the device sees them | The client's co-management state (the workload number the site sends) | The site's intent and the device's state can differ |
 | Intune management extension present and running | Service state | Win32 apps and scripts from Intune need it |
 | Last successful Intune sync | Device management event log | A device that has not synced recently will not receive the removal either |

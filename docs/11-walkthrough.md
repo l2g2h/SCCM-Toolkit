@@ -48,7 +48,7 @@ Read the Status column:
 | Fail | Broken now | Fix it, by hand or with the repair named in the row's `Repair` column |
 | Warning | Needs a decision or cleanup | Decide |
 | Investigate | The check could not read what it needs | Look at the summary; usually access, or wording the check does not know |
-| Info | A fact, no judgement | Read it |
+| Info | A fact, no judgment | Read it |
 | Pass | Looked, nothing to do | Nothing |
 | Skipped | Nothing to judge (for example: no Configuration Manager client on this PC) | Nothing |
 

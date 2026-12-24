@@ -1,5 +1,5 @@
 # Tests for the generated "imported site assessment" tests (MP.CMMIG.9xxx) of the Maester pack: they must be in
-# step with the site module. Their behaviour inside Maester is checked by tests/SitePack.OfflineRun.ps1.
+# step with the site module. Their behavior inside Maester is checked by tests/SitePack.OfflineRun.ps1.
 
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '..\src\SccmToolkit\SccmToolkit.psd1') -Force

@@ -25,8 +25,8 @@
 #     single object has no Count.
 #   - No customer, person, tenant, server or domain names anywhere, including comments and tests. Examples
 #     use Contoso.
-#   - Do not paste code from other projects unless their licence allows it and the notice is kept. Most checks
-#     here re-implement an idea in new code; see docs/06-sources-and-licences.md.
+#   - Do not paste code from other projects unless their license allows it and the notice is kept. Most checks
+#     here re-implement an idea in new code; see docs/06-sources-and-licenses.md.
 #   - A check that reads something Microsoft does not document is marked DataSource = 'Undocumented' in the
 #     check table and says NOT VERIFIED in its help until someone has compared it with a live site.
 
@@ -171,14 +171,14 @@ $script:SctWhatToDoTable = @{
     'SCT.ACCT.002'   = 'Record each named discovery account and confirm it has read access to its search location only: Administration > Hierarchy Configuration > Discovery Methods. A named account is normal where the site reads another forest. When devices leave Active Directory, turn the discovery method off altogether; the account is then no longer needed and can be disabled. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts'
     'SCT.BG.001'     = 'For a site that is being migrated or retired, leave empty boundary groups alone and fix only a group whose clients cannot get content: Administration > Hierarchy Configuration > Boundary Groups, columns Member Count and Site System Count. A group with boundaries and no site systems leaves its clients without a content source unless a neighbour or the default site boundary group covers them. Before deleting any group, check that no deployment or site assignment depends on it. See https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/boundary-groups'
     'SCT.CLIENT.001' = 'First, turn off the fallback to NTLM now, whatever is decided about client push: Administration > Site Configuration > Sites > Client Installation Settings > Client Push Installation, General tab. Then turn automatic client push off: it installs the client again on devices that are being moved to Intune. A device that still needs the client should get it from Intune instead (a co-management settings policy for Autopilot devices, or ccmsetup.msi deployed as an Intune app). See https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#client-push-installation'
-    'SCT.CLIENT.002' = 'Remove the records of devices that no longer exist: Monitoring > Client Status, sorted by last activity, or let the maintenance task Delete Inactive Client Discovery Data do it. Do not spend time repairing the client on a device that is going to Intune; enrol that device instead. Use what is left as the count of real devices to move. See https://learn.microsoft.com/intune/configmgr/core/clients/manage/monitor-clients'
+    'SCT.CLIENT.002' = 'Remove the records of devices that no longer exist: Monitoring > Client Status, sorted by last activity, or let the maintenance task Delete Inactive Client Discovery Data do it. Do not spend time repairing the client on a device that is going to Intune; enroll that device instead. Use what is left as the count of real devices to move. See https://learn.microsoft.com/intune/configmgr/core/clients/manage/monitor-clients'
     'SCT.CLIENT.003' = 'Once automatic client push is off (see the client push finding), remove every client push account from the site, then disable those accounts in Active Directory: Client Push Installation > Accounts tab. Each one is a local administrator on the computers it installs to and its password has been stored on the site for years. If an account must stay for now, change its password, make sure it is not a domain administrator and deny it interactive sign-in. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/accounts'
     'SCT.CLIENT.004' = 'Turn software update-based client installation off when devices are meant to move to Intune, otherwise a device that scans the software update point gets the client again: Administration > Site Configuration > Sites > Client Installation Settings > Software Update-Based Client Installation. A device that still needs the client can get it from Intune instead (a co-management settings policy for Autopilot devices, or ccmsetup.msi deployed as an Intune app). See https://learn.microsoft.com/intune/configmgr/core/clients/deploy/deploy-clients-to-windows-computers#BKMK_DeployClientSUP'
     'SCT.CLIENT.005' = 'While the site publishes to Active Directory, domain-joined devices find it there and client setup reads its installation properties from there. Before devices leave the domain, give them another way to find the site (a cloud management gateway, or properties on the ccmsetup command line). When the site is retired, stop publishing (Sites > Properties > Publishing) and remove its entries from the System Management container. Deleting those entries needs an Active Directory administrator, so book that step in the retirement plan. See https://learn.microsoft.com/intune/configmgr/core/clients/deploy/about-client-installation-properties-published-to-active-directory-domain-services'
-    'SCT.CLOUD.004'  = 'Turn on Enhanced HTTP now: Administration > Site Configuration > Sites > Properties > Communication Security, option "Use Configuration Manager-generated certificates for HTTP site systems". It is one setting, needs no certificates of your own, and is also what lets the network access account go. Check first that no client or site system is on a version too old for it. Where the organisation has a PKI, plan the move of the site systems to HTTPS as well. Microsoft has deprecated plain HTTP client communication, and co-management through a cloud management gateway needs one of the two. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http'
+    'SCT.CLOUD.004'  = 'Turn on Enhanced HTTP now: Administration > Site Configuration > Sites > Properties > Communication Security, option "Use Configuration Manager-generated certificates for HTTP site systems". It is one setting, needs no certificates of your own, and is also what lets the network access account go. Check first that no client or site system is on a version too old for it. Where the organization has a PKI, plan the move of the site systems to HTTPS as well. Microsoft has deprecated plain HTTP client communication, and co-management through a cloud management gateway needs one of the two. See https://learn.microsoft.com/intune/configmgr/core/plan-design/hierarchy/enhanced-http'
     'SCT.COLL.001'   = 'For a site that is being migrated, act only if collection evaluation is visibly slow, for example when the co-management pilot collections take hours to fill. Then turn off "Use incremental updates for this collection" on collections that do not need a member within minutes, largest first and those built on other incremental collections first: collection > Properties > Membership Rules. Keep incremental updates on the co-management pilot and workload collections, which do need members quickly. Microsoft recommends keeping the total under about 200. See https://learn.microsoft.com/intune/configmgr/core/clients/manage/collections/best-practices-for-collections#limit-incremental-updates'
-    'SCT.COMGMT.001' = 'Decide first which path the project takes: co-management (devices keep the client for a while and workloads move to Intune one by one) or straight to Intune (each device is reset or enrolled again, and this finding is then expected). For co-management, enable it at Administration > Cloud Services > Cloud Attach > Configure Cloud Attach, with automatic enrollment set to a pilot collection first; it needs Microsoft Entra hybrid joined or joined devices, Intune licences and the MDM authority set to Intune. The Intune side of those prerequisites is tested by the Maester pack of this toolkit (tests MP.CMMIG.1001 to 1005). See https://learn.microsoft.com/intune/configmgr/comanage/how-to-enable'
-    'SCT.COMGMT.005' = 'Compare the number of clients the site reports as enrolled with what Intune holds. The usual causes for a client that is not enrolled are a device that is not hybrid joined or joined, a user without an Intune licence, or an enrollment restriction. To find which, run the device module of this toolkit on a sample of those devices (its join state and enrollment checks name the cause), or read CoManagementHandler.log on the device. See https://learn.microsoft.com/intune/configmgr/comanage/how-to-monitor'
+    'SCT.COMGMT.001' = 'Decide first which path the project takes: co-management (devices keep the client for a while and workloads move to Intune one by one) or straight to Intune (each device is reset or enrolled again, and this finding is then expected). For co-management, enable it at Administration > Cloud Services > Cloud Attach > Configure Cloud Attach, with automatic enrollment set to a pilot collection first; it needs Microsoft Entra hybrid joined or joined devices, Intune licenses and the MDM authority set to Intune. The Intune side of those prerequisites is tested by the Maester pack of this toolkit (tests MP.CMMIG.1001 to 1005). See https://learn.microsoft.com/intune/configmgr/comanage/how-to-enable'
+    'SCT.COMGMT.005' = 'Compare the number of clients the site reports as enrolled with what Intune holds. The usual causes for a client that is not enrolled are a device that is not hybrid joined or joined, a user without an Intune license, or an enrollment restriction. To find which, run the device module of this toolkit on a sample of those devices (its join state and enrollment checks name the cause), or read CoManagementHandler.log on the device. See https://learn.microsoft.com/intune/configmgr/comanage/how-to-monitor'
     'SCT.DISC.001'   = 'Turn Heartbeat Discovery on (the default is every 7 days) and keep its schedule shorter than the Delete Aged Discovery Data task: Administration > Hierarchy Configuration > Discovery Methods > Heartbeat Discovery. Without it client records are not kept alive, so the inactive-client count in this report cannot be trusted; fix this before sizing the migration. If the site will be switched off within a few weeks, it can be left as it is, with a note that client records may be stale. See https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/run-discovery'
     'SCT.OPS.001'    = 'For a site that is being migrated, fix only the components the migration depends on (management point, policy, collection evaluation, cloud attach, discovery); record the rest and leave them. For each of those, open its messages in Monitoring > System Status > Component Status (right-click > Show Messages > All) and read the matching log on the site server. See https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system'
     'SCT.OPS.002'    = 'For a site that is being migrated, fix the roles devices still need during the move (management point, distribution points that hold needed content, cloud management gateway, service connection point); record the rest and leave them. Open the messages of each such role in Monitoring > System Status > Site Status. Remove roles from servers that have been retired: every role removed now is one less to uninstall when the site itself is retired (Administration > Site Configuration > Servers and Site System Roles). See https://learn.microsoft.com/intune/configmgr/core/servers/manage/use-alerts-and-the-status-system'
@@ -330,7 +330,7 @@ function New-SctResult {
     Verified and VerifiedOn come from $script:SctVerifiedTable the same way.
 
     Status words: Pass = looked and found nothing to do. Warning = needs a decision or cleanup. Fail = broken or
-    out of support now. Info = a count or a fact, no judgement. Investigate = the check could not read what it
+    out of support now. Info = a count or a fact, no judgment. Investigate = the check could not read what it
     needs, or something went wrong in it: it says nothing about the site yet, so a person has to look.
     A check the account lacks the access for is Investigate too (since 0.14.0); its summary starts "Could not run:".
     Skipped = there is nothing to judge. No site check returns it today; the word is kept for that meaning.
@@ -2086,7 +2086,7 @@ function Test-SctPackage {
             -Query 'SELECT PackageID, Name, IsPredefinedPackage FROM SMS_Package WHERE PackageType = 0')
     # Every site has packages Configuration Manager made for itself. They are not the organization's software
     # and are not counted. One is flagged by the product (IsPredefinedPackage); two others are not flagged and
-    # are recognised by their fixed names (first live run, version 2603).
+    # are recognized by their fixed names (first live run, version 2603).
     $builtInNames = @('User State Migration Tool for Windows', 'Configuration Manager Client Piloting Package', 'Configuration Manager Client Package')
     $builtIn = @($rows | Where-Object { $_.IsPredefinedPackage -or ($builtInNames -contains [string]$_.Name) }).Count
     $own = $rows.Count - $builtIn
@@ -2697,7 +2697,7 @@ function Test-SctClientVersion {
     One SccmToolkit.Result row. See New-SctResult for the properties.
     .NOTES
     NOT VERIFIED against the console. The property was seen on a live 2603 site. Reads one row per client, so
-    it takes longer on a large site. No judgement is made on which versions are too old.
+    it takes longer on a large site. No judgment is made on which versions are too old.
     .LINK
     https://learn.microsoft.com/intune/configmgr/core/clients/manage/upgrade/upgrade-clients-for-windows-computers
     #>
@@ -3091,7 +3091,7 @@ function Test-SctOsDeploymentContent {
     .NOTES
     NOT VERIFIED against the console. Boot images were read on a live 2603 site (two, both created at setup);
     that site has no operating system image, upgrade package or driver package, so those three reads returned
-    no row there. A setup boot image is recognised by DefaultImage being true.
+    no row there. A setup boot image is recognized by DefaultImage being true.
     .LINK
     https://learn.microsoft.com/intune/configmgr/osd/get-started/manage-boot-images
     #>
@@ -3325,7 +3325,7 @@ function Test-SctRunScript {
     .NOTES
     NOT VERIFIED. The class name SMS_Scripts was confirmed on a live 2603 site (SMS_Script is not a class there);
     no row and no property of it has been seen. The approval numbers used (0 = waiting, 1 = declined,
-    3 = approved) and the way built-in rows are recognised are assumptions. The result holds script names.
+    3 = approved) and the way built-in rows are recognized are assumptions. The result holds script names.
     .LINK
     https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-deploy-scripts
     #>
@@ -4190,7 +4190,7 @@ function Export-SctApplicationInventory {
     The two files; with -PassThru, the rows.
     .NOTES
     NOT VERIFIED: see ConvertFrom-SctApplicationXml. The files hold application names, command lines and
-    server paths of a site, and command lines sometimes carry licence keys or passwords. Keep them out of
+    server paths of a site, and command lines sometimes carry license keys or passwords. Keep them out of
     public places and out of GitHub.
     .LINK
     https://learn.microsoft.com/intune/app-management/deployment/win32
@@ -4427,7 +4427,7 @@ $script:SctInventoryTable = @(
         Why = 'Collections that have deployments become Microsoft Entra groups or Intune filters. The membership rules of each are not listed yet.'
         Fields = @('Name', 'Collection', 'CollectionID', 'Collection ID', 'CollectionType', 'Type (1 user, 2 device)', 'MemberCount', 'Members', 'LimitToCollectionName', 'Limited to', 'RefreshType', 'Refresh type', 'IsBuiltIn', 'Built in', 'ServiceWindowsCount', 'Maintenance windows', 'CollectionVariablesCount', 'Variables', 'Comment', 'Comment') }
     @{ Key = 'collection-rules'; Group = 'Assign'; Title = 'Collection membership rules'; Special = 'CollectionRules'
-        Why = 'How each collection picks its members. A query rule shows what a dynamic Microsoft Entra group or an Intune filter has to express; direct members become assigned group members.'
+        Why = 'How each collection picks its members. A query rule shows what a dynamic Microsoft Entra group or an Intune filter has to express; direct members become assigned group members. Built-in collections are left out on purpose, so a site with only built-in collections has nothing here.'
         Fields = @('Collection', 'Collection', 'CollectionID', 'Collection ID', 'RuleType', 'Rule type', 'RuleName', 'Rule', 'Definition', 'Query or target') }
     @{ Key = 'maintenance-windows'; Group = 'Assign'; Title = 'Maintenance windows'; Special = 'MaintenanceWindows'
         Why = 'When changes are allowed on which devices; update rings, deadlines and active hours take their place.'
@@ -4436,10 +4436,10 @@ $script:SctInventoryTable = @(
         Why = 'What is deployed to which collection: the assignments to recreate in Intune.'
         Fields = @('SoftwareName', 'What', 'CollectionName', 'Collection', 'CollectionID', 'Collection ID', 'FeatureType', 'Kind (number)', 'DeploymentIntent', 'Intent (1 required, 2 available)', 'NumberTargeted', 'Targeted', 'NumberSuccess', 'Success', 'NumberErrors', 'Errors', 'DeploymentTime', 'Deployed on') }
     @{ Key = 'client-settings'; Group = 'Assign'; Title = 'Client settings'; Query = 'SELECT * FROM SMS_ClientSettings'; Sort = 'Priority'
-        Why = 'Custom client settings show what the organisation changed from the defaults. Their values are in the next listing.'
+        Why = 'Custom client settings show what the organization changed from the defaults. Their values are in the next listing.'
         Fields = @('Name', 'Client settings', 'Description', 'Description', 'Type', 'Type (0 default, 1 device, 2 user)', 'Priority', 'Priority', 'Enabled', 'Enabled', 'AssignmentCount', 'Deployments') }
-    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (default and custom)'; Special = 'ClientSettingValues'
-        Why = 'Every value of the default client settings and of each custom client settings object: what to carry into Intune policy.'
+    @{ Key = 'client-setting-values'; Group = 'Assign'; Title = 'Client setting values (custom client settings)'; Special = 'ClientSettingValues'
+        Why = 'Every value set in a custom client settings object: what to carry into Intune policy. The default client settings object holds no values in the SMS Provider; the site-wide defaults are in the listing "Site-wide client settings" on the page about the site.'
         Fields = @('ClientSettings', 'Client settings', 'Agent', 'Area', 'Setting', 'Setting', 'Value', 'Value') }
     # --- Windows updates
     @{ Key = 'update-sync'; Group = 'Updates'; Title = 'Software update point synchronization'; Query = 'SELECT * FROM SMS_SUPSyncStatus'; Sort = 'WSUSServerName'
@@ -4641,7 +4641,7 @@ function Get-SctMigrationWorkList {
             })
         }
         $lists.Add([pscustomobject]@{ Key = 'apps'; Title = 'Applications and packages to move'
-            Why = 'The packaging backlog. Deployed ones first; "Reported success" is the site''s own count and can be stale. Tools others publish for the packaging work are named in docs/19-migration-work-lists.md; read each tool''s licence before using it.'
+            Why = 'The packaging backlog. Deployed ones first; "Reported success" is the site''s own count and can be stale. Tools others publish for the packaging work are named in docs/19-migration-work-lists.md; read each tool''s license before using it.'
             Rows = @($appRows | Sort-Object @{ Expression = { $_.'In use' } }, Name); Note = (& $missing @('applications', 'packages', 'programs', 'deployments')) })
 
         # 2. Collections that something depends on.
@@ -4682,7 +4682,7 @@ function Get-SctMigrationWorkList {
         & $addPolicy 'configuration-items' 'Configuration item' 'LocalizedDisplayName' 'One setting or script each: settings catalog, compliance setting or Remediation.' { param($o) if ([bool](& $get $o 'InUse')) { 'Used by a baseline' } else { 'Not used' } }
         & $addPolicy 'configuration-policies' 'Configuration policy' 'LocalizedDisplayName' 'Settings catalog or the matching endpoint security policy (firewall, attack surface reduction, BitLocker, Windows Update rings).' { param($o) if ([bool](& $get $o 'IsAssigned')) { 'Deployed' } else { 'Not deployed' } }
         & $addPolicy 'antimalware' 'Antimalware policy' 'Name' 'Endpoint security > Antivirus policy.' { param($o) "$(& $get $o 'AssignmentCount') deployment(s)" }
-        & $addPolicy 'client-settings' 'Custom client settings' 'Name' 'Mostly not needed in Intune. Carry over only what users notice: restart behaviour and deadlines (update rings), remote tools (Remote Help), power settings (settings catalog).' { param($o) "$(& $get $o 'AssignmentCount') deployment(s)" }
+        & $addPolicy 'client-settings' 'Custom client settings' 'Name' 'Mostly not needed in Intune. Carry over only what users notice: restart behavior and deadlines (update rings), remote tools (Remote Help), power settings (settings catalog).' { param($o) "$(& $get $o 'AssignmentCount') deployment(s)" }
         & $addPolicy 'auto-deployment-rules' 'Automatic deployment rule' 'Name' 'Windows Update rings and feature update profiles, or Windows Autopatch. A rule for Defender definitions is not needed.' { param($o) if ([bool](& $get $o 'AutoDeploymentEnabled')) { 'Enabled' } else { 'Disabled' } }
         & $addPolicy 'update-groups' 'Software update group' 'LocalizedDisplayName' 'Not rebuilt: rings, deadlines and expedited updates replace hand-picked groups.' { param($o) if ([bool](& $get $o 'IsDeployed')) { "Deployed ($(& $get $o 'NumberOfCollectionsDeployed'))" } else { 'Not deployed' } }
         $lists.Add([pscustomobject]@{ Key = 'policies'; Title = 'Policies and settings to rebuild'
@@ -4834,7 +4834,8 @@ function Get-SctInventoryDetail {
 
     The last four are, like Discovery, the property lists the site keeps in its site control data (classes
     SMS_SCI_Component, SMS_SCI_ClientConfig, SMS_SCI_SysResUse, SMS_SCI_SiteDefinition): one query each, every
-    property as the site stores it, not interpreted. ClientSettingValues also reads the default client settings.
+    property as the site stores it, not interpreted. ClientSettingValues also asks the default client settings
+    object, which on a live 2603 site holds no values (no row and no error then).
 
     One extra read per collection, task sequence or client settings object (Get-SctFullObject). An object that
     cannot be read in full gives one row that says so, and the others go on.
@@ -4926,8 +4927,8 @@ function Get-SctInventoryDetail {
             }
         }
         'ClientSettingValues' {
-            # The default client settings are an object of their own; a site that does not offer the class
-            # gives one row that says so.
+            # The default client settings are an object of their own (class SMS_ClientSettingsDefault). On the
+            # sites seen so far it holds no setting values; it is still asked, in case a site offers them.
             $allSettings = New-Object System.Collections.Generic.List[object]
             try { foreach ($default in @(Get-SctCimData @read -Query 'SELECT * FROM SMS_ClientSettingsDefault')) { if ($null -ne $default) { $allSettings.Add([pscustomobject]@{ Name = 'Default Client Settings'; Priority = 10001; Source = $default }) } } }
             catch { [pscustomobject]@{ ClientSettings = 'Default Client Settings'; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message } }
@@ -4935,7 +4936,20 @@ function Get-SctInventoryDetail {
             foreach ($wrapped in $allSettings) {
                 $settings = [pscustomobject]@{ Name = $wrapped.Name }
                 $source = $wrapped.Source
-                try { $agents = @((Get-SctFullObject -Object $source).AgentConfigurations) }
+                $agents = @()
+                try {
+                    $full = Get-SctFullObject -Object $source
+                    # FOUND ON A LIVE SITE (2603, 2026-12-24): the default client settings object has NO
+                    # AgentConfigurations property at all, as Microsoft's reference for SMS_ClientSettingsDefault
+                    # says (it lists header properties only). That is not an error and gives no row; the site-wide
+                    # defaults are in the listing "client-component-settings". A custom object without the
+                    # property is still reported, because there it is unexpected.
+                    if ($null -eq $full -or $null -eq $full.PSObject.Properties['AgentConfigurations']) {
+                        if ($wrapped.Priority -eq 10001) { continue }
+                        throw 'The object has no AgentConfigurations property.'
+                    }
+                    $agents = @($full.AgentConfigurations)
+                }
                 catch { [pscustomobject]@{ ClientSettings = $settings.Name; Agent = '(could not be read)'; Setting = ''; Value = $_.Exception.Message }; continue }
                 foreach ($agent in $agents) {
                     if ($null -eq $agent) { continue }
@@ -5410,7 +5424,7 @@ function Export-SctSiteDocumentation {
     DRAFT (0.14.0): first version, for the maintainer to try; its shape may change.
 
     The assessment answers "what needs attention". This export answers "what is there": it lays out everything the
-    checks read (the Data of every row) by area, without verdict colours, as a record of the site before it changes.
+    checks read (the Data of every row) by area, without verdict colors, as a record of the site before it changes.
     It collects first and renders second: site-documentation.json holds the same content the page shows, so another
     tool (or a later Word export) can use it without reading the site again.
 
@@ -5631,7 +5645,7 @@ function Export-SctCombinedReport {
 function Get-SctLeftBehind {
     <#
     .SYNOPSIS
-    From an Intune pack run, lists what still ties the organisation to Configuration Manager and Active Directory.
+    From an Intune pack run, lists what still ties the organization to Configuration Manager and Active Directory.
 
     .DESCRIPTION
     WHO IT IS FOR: the report written after a move off Configuration Manager (scenario Intune). It answers one
@@ -5640,13 +5654,13 @@ function Get-SctLeftBehind {
 
       Devices still tied to the site          test MP.CMMIG.2001 (co-managed, or Configuration Manager only)
       Devices still hybrid joined             test MP.CMMIG.3005
-      Users still synchronised                test MP.CMMIG.3004
+      Users still synchronized                test MP.CMMIG.3004
       Group Policy not carried over           tests MP.CMMIG.4014 and MP.CMMIG.4016
       Configuration Manager client installed  device check SCT.DEV.017, read from -DeviceResultPath
 
     HOW: no new read of the tenant. The numbers are taken from the result text of those tests, by the fixed
     wording the tests in this repository write (a unit test pins each wording). When a test did not run, ended
-    as could-not-run, or its text is not recognised, the line says "Could not tell" rather than guess.
+    as could-not-run, or its text is not recognized, the line says "Could not tell" rather than guess.
 
     States: Done, Still to do, Could not tell, Not checked (the client line when no device results are given).
 
@@ -5686,7 +5700,7 @@ function Get-SctLeftBehind {
         param([string] $Item, [string] $State, [string] $Found, [string] $WhatToDo, [string] $Source)
         [pscustomobject]@{ Item = $Item; State = $State; Found = $Found; WhatToDo = $WhatToDo; Source = $Source }
     }
-    # Why a test's result cannot be used: it was not in the run, or it did not end in a judgement.
+    # Why a test's result cannot be used: it was not in the run, or it did not end in a judgment.
     $unusable = {
         param([string] $Id)
         if (-not $byId.ContainsKey($Id)) { return "Test $Id is not in these results." }
@@ -5704,9 +5718,9 @@ function Get-SctLeftBehind {
         $co = [int]$Matches[1]; $attached = 0
         if ($detail -match 'tenant attach \| (\d+)') { $attached = [int]$Matches[1] }
         if (($co + $attached) -eq 0) { $out.Add((& $line $item 'Done' 'No Windows device in Intune is co-managed or managed by Configuration Manager only.' '' $id)) }
-        else { $out.Add((& $line $item 'Still to do' "$co co-managed and $attached managed by Configuration Manager only (seen through tenant attach)." 'Move the remaining workloads of co-managed devices to Intune, enrol the devices Configuration Manager still manages alone, then remove the client. The site cannot be retired while either number is above zero.' $id)) }
+        else { $out.Add((& $line $item 'Still to do' "$co co-managed and $attached managed by Configuration Manager only (seen through tenant attach)." 'Move the remaining workloads of co-managed devices to Intune, enroll the devices Configuration Manager still manages alone, then remove the client. The site cannot be retired while either number is above zero.' $id)) }
     }
-    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognised." '' $id)) }
+    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognized." '' $id)) }
 
     # 2. Devices still hybrid joined (3005)
     $id = 'MP.CMMIG.3005'; $item = 'Devices still hybrid joined'; $why = & $unusable $id; $detail = & $get $id 'Detail'; $result = & $get $id 'Result'
@@ -5714,28 +5728,28 @@ function Get-SctLeftBehind {
     elseif ($result -eq 'Passed') { $out.Add((& $line $item 'Done' 'No enabled Windows device is Microsoft Entra hybrid joined.' '' $id)) }
     elseif ($detail -match '^(\d+) of (\d+) enabled Windows devices') { $out.Add((& $line $item 'Still to do' "$($Matches[1]) of $($Matches[2]) enabled Windows devices are Microsoft Entra hybrid joined." (& $get $id 'Recommendation') $id)) }
     elseif ($result -eq 'Skipped') { $out.Add((& $line $item 'Could not tell' 'Microsoft Entra ID holds no enabled Windows device objects, so there was nothing to judge.' '' $id)) }
-    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognised." '' $id)) }
+    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognized." '' $id)) }
 
-    # 3. Users still synchronised (3004)
-    $id = 'MP.CMMIG.3004'; $item = 'Users still synchronised from Active Directory'; $why = & $unusable $id; $detail = & $get $id 'Detail'
+    # 3. Users still synchronized (3004)
+    $id = 'MP.CMMIG.3004'; $item = 'Users still synchronized from Active Directory'; $why = & $unusable $id; $detail = & $get $id 'Detail'
     if ($why) { $out.Add((& $line $item 'Could not tell' $why '' $id)) }
-    elseif ($detail -match 'Users synchronised from Active Directory \| (\d+)') {
+    elseif ($detail -match 'Users synchronized from Active Directory \| (\d+)') {
         $users = [int]$Matches[1]
-        if ($users -eq 0) { $out.Add((& $line $item 'Done' 'No user is synchronised from Active Directory.' '' $id)) }
-        else { $out.Add((& $line $item 'Still to do' "$users user(s) are synchronised from Active Directory." 'These accounts are still managed in Active Directory. Retiring Active Directory means converting them to cloud accounts first. If the organisation keeps Active Directory on purpose, this line stays as it is.' $id)) }
+        if ($users -eq 0) { $out.Add((& $line $item 'Done' 'No user is synchronized from Active Directory.' '' $id)) }
+        else { $out.Add((& $line $item 'Still to do' "$users user(s) are synchronized from Active Directory." 'These accounts are still managed in Active Directory. Retiring Active Directory means converting them to cloud accounts first. If the organization keeps Active Directory on purpose, this line stays as it is.' $id)) }
     }
-    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognised." '' $id)) }
+    else { $out.Add((& $line $item 'Could not tell' "The text of test $id was not recognized." '' $id)) }
 
     # 4. Group Policy not carried over (4014 and 4016)
     $id = 'MP.CMMIG.4014'; $item = 'Group Policy not carried over'; $why = & $unusable $id; $detail = & $get $id 'Detail'; $source = 'MP.CMMIG.4014, MP.CMMIG.4016'
     if ($why) { $out.Add((& $line $item 'Could not tell' $why '' $source)) }
-    elseif ($detail -match '^No Group Policy object has been imported') { $out.Add((& $line $item 'Could not tell' 'No Group Policy object has been imported into Group Policy analytics, so Intune cannot say what is left. An organisation with no Group Policy at all can ignore this line.' (& $get $id 'Recommendation') $source)) }
+    elseif ($detail -match '^No Group Policy object has been imported') { $out.Add((& $line $item 'Could not tell' 'No Group Policy object has been imported into Group Policy analytics, so Intune cannot say what is left. An organization with no Group Policy at all can ignore this line.' (& $get $id 'Recommendation') $source)) }
     else {
         $id2 = 'MP.CMMIG.4016'; $why2 = & $unusable $id2; $detail2 = & $get $id2 'Detail'
         if ($why2) { $out.Add((& $line $item 'Could not tell' $why2 '' $source)) }
         elseif ($detail2 -match '^Intune supports every setting') { $out.Add((& $line $item 'Done' 'Every setting in the imported Group Policy objects has an Intune equivalent. (Whether each has been configured in Intune is not read.)' '' $source)) }
         elseif ($detail2 -match '^(\d+) setting\(s\) in (\d+) of (\d+) imported') { $out.Add((& $line $item 'Still to do' "$($Matches[1]) setting(s) in $($Matches[2]) of $($Matches[3]) imported Group Policy object(s) have no Intune equivalent." 'Decide for each setting: no longer needed, covered another way (a script, a Win32 app, a custom profile), or a reason to keep some devices on Group Policy for now.' $source)) }
-        else { $out.Add((& $line $item 'Could not tell' "The text of test $id2 was not recognised." '' $source)) }
+        else { $out.Add((& $line $item 'Could not tell' "The text of test $id2 was not recognized." '' $source)) }
     }
 
     # 5. Configuration Manager client still installed (device check SCT.DEV.017)
@@ -5768,7 +5782,7 @@ function Export-SctIntuneReport {
     Writes one HTML page from the Maester pack's results: the Intune and Microsoft Entra side alone.
 
     .DESCRIPTION
-    WHO IT IS FOR: the third reporting scenario the maintainer named on 2026-12-08: an organisation that has
+    WHO IT IS FOR: the third reporting scenario the maintainer named on 2026-12-08: an organization that has
     finished moving off Configuration Manager, or wants the Microsoft 365 side without a site. (The other two:
     a site alone, Export-SctHtmlReport; site and Intune together while co-managed, Export-SctCombinedReport.)
 
@@ -5776,7 +5790,7 @@ function Export-SctIntuneReport {
     Detail). Rows MP.CMMIG.9xxx (imported site checks) are left out: this page is about the tenant.
 
     THE PAGE: counts per result; with -IncludeLeftBehind, "Left behind" (Get-SctLeftBehind: what still ties the
-    organisation to Configuration Manager and Active Directory); "What needs attention" (Failed, then
+    organization to Configuration Manager and Active Directory); "What needs attention" (Failed, then
     Investigate, most severe first, with "What to do" when the results carry a Recommendation); then every
     test under its theme. Maester's own words are kept: Passed, Failed, Investigate, Skipped, Error, NotRun.
     No score is calculated.
@@ -5832,7 +5846,7 @@ function Export-SctIntuneReport {
     $rankOf = { param($table, $key) if ($table.ContainsKey([string]$key)) { $table[[string]$key] } else { 9 } }
     # The pack's themes, by the first digit of the test number (its README has the same table).
     $themes = @(
-        [pscustomobject]@{ Digit = '1'; Name = 'Can Windows devices enrol' }
+        [pscustomobject]@{ Digit = '1'; Name = 'Can Windows devices enroll' }
         [pscustomobject]@{ Digit = '2'; Name = 'Co-management as Intune sees it' }
         [pscustomobject]@{ Digit = '3'; Name = 'Join state and identity' }
         [pscustomobject]@{ Digit = '4'; Name = 'Does Intune hold a replacement for what the site did' }

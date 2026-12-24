@@ -2,6 +2,6 @@
 - [ ] Checks only read. A repair or change runs only when named, honours -WhatIf, and says so in its help
 - [ ] Help text (READS / DECIDES / WHY / NOTES / LINK), unit tests, documentation entry and a CHANGELOG line
 - [ ] Runs on Windows PowerShell 5.1 and PowerShell 7 (ASCII only)
-- [ ] No code copied from a source with no licence or a share-alike licence
+- [ ] No code copied from a source with no license or a share-alike license
 
 What I verified, and what I did not:

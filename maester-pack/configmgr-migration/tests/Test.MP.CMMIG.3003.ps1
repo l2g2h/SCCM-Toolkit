@@ -62,7 +62,7 @@
         }
         $lead = "No Intune policy turns on cloud Kerberos trust ($($catalog.Count) Windows settings catalog policies and $($custom.Count) custom profiles were read)."
         if ($found.Count -gt 0) { $lead = "$($found.Count) Intune policy(ies) turn on cloud Kerberos trust, but none is assigned." }
-        Add-MtTestResultDetail -Investigate -Result ($lead + $table + "`nThis is not a failure by itself: Group Policy can turn it on, and this test cannot see Group Policy. Check the Windows Hello for Business Group Policy setting 'Use cloud Kerberos trust for on-premises authentication', or decide that the organisation does not need on-premises sign-on from Windows Hello for Business." + $proof)
+        Add-MtTestResultDetail -Investigate -Result ($lead + $table + "`nThis is not a failure by itself: Group Policy can turn it on, and this test cannot see Group Policy. Check the Windows Hello for Business Group Policy setting 'Use cloud Kerberos trust for on-premises authentication', or decide that the organization does not need on-premises sign-on from Windows Hello for Business." + $proof)
         return $false
     }
     catch {

@@ -6,7 +6,7 @@
 #          Get-MtWordLink, Get-MtWordImageSize (seven functions; the last two were added to the copy on
 #          2026-12-24 for hyperlinks and the cover picture, and are the same at this commit as at the head of
 #          the source on that day)
-# Licence: MIT, as that repository's LICENSE (Copyright (c) 2024 Maester Team); the Word writer was added in the fork.
+# License: MIT, as that repository's LICENSE (Copyright (c) 2024 Maester Team); the Word writer was added in the fork.
 #
 # The function names are kept exactly as in the source so the two copies can be compared line by line.
 # The ONLY change made by the copy: each file's byte order mark is removed. (The first copy also had to write

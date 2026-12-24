@@ -184,7 +184,7 @@ clean-up of leftovers as separately named steps.
 | RemoveClientCertificates | Deletes the certificates in the local machine store `SMS` | No |
 
 Rules: none runs unless named. The three clean-up steps refuse to run while the client is installed, with or
-without `-Force`. All four ask for confirmation when run by hand and honour `-WhatIf`. The list of leftovers is
+without `-Force`. All four ask for confirmation when run by hand and honor `-WhatIf`. The list of leftovers is
 general product knowledge and lives in one table, `$script:SctDeviceRemnant`; the WMI namespace `root\ccm` is not
 touched. The Windows Update scan-source values are reported by SCT.DEV.015 and not changed: Microsoft's advice
 is to set them by policy.
@@ -305,7 +305,7 @@ Source: https://learn.microsoft.com/intune/configmgr/apps/deploy-use/create-depl
 | Co-management bits 8, 32, 64, 128 | commonly published values; only 2, 4 and 16 confirmed on Microsoft Learn |
 | Size limit of Run Scripts and Remediations files | Intune platform scripts: 200 KB (kept by a test); the other two: no limit found on Microsoft Learn |
 
-## Sources and licence note
+## Sources and license note
 
 All code is new. Ideas for which things to check came from reading public client-health tools; no code was copied.
 Each check's help names the Microsoft Learn page behind it.

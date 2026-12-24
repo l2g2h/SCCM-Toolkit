@@ -174,7 +174,7 @@ function that is not in the copy.
 - Nothing in this module loads or needs the fork. Not copied either, and written here instead: the cover and the
   reading of the branding file, which in the fork are not functions but lines inside its exporter (see above).
 
-Licence note for the maintainer to judge: the fork's LICENSE file is Maester's (MIT, Copyright (c) 2024 Maester
+License note for the maintainer to judge: the fork's LICENSE file is Maester's (MIT, Copyright (c) 2024 Maester
 Team). The Word writer was added in the fork, not by the Maester team; the copy keeps the MIT notice and names the
 source.
 

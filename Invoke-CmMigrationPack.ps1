@@ -735,8 +735,8 @@ $wanted = @(
     @{ Scope = 'DeviceManagementConfiguration.Read.All'; Or = @('DeviceManagementConfiguration.ReadWrite.All'); Tests = 'compliance, configuration and update ring tests (4002 to 4004)' }
     @{ Scope = 'DeviceManagementApps.Read.All'; Or = @('DeviceManagementApps.ReadWrite.All'); Tests = 'the Win32 app test (4006)' }
     @{ Scope = 'DeviceManagementScripts.Read.All'; Or = @('DeviceManagementScripts.ReadWrite.All'); Tests = 'the scripts and Remediations count (4013)' }
-    @{ Scope = 'Organization.Read.All'; Or = @('Directory.Read.All'); Tests = 'the synchronised users count (3004)' }
-    @{ Scope = 'User.Read.All'; Or = @('Directory.Read.All'); Tests = 'the synchronised users count (3004)' }
+    @{ Scope = 'Organization.Read.All'; Or = @('Directory.Read.All'); Tests = 'the synchronized users count (3004)' }
+    @{ Scope = 'User.Read.All'; Or = @('Directory.Read.All'); Tests = 'the synchronized users count (3004)' }
     @{ Scope = 'Policy.Read.All'; Or = @(); Tests = 'the automatic enrollment test (1002), which then ends as Investigate with the manual steps' }
 )
 if ($SiteOnly) { $wanted = @() }

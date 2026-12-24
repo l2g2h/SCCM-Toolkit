@@ -13,7 +13,7 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 ## 2026-12-09
 
-- **What the repository says about other projects.** Pages that review or compare other people's tools are kept outside the repository (two were removed). The sources and licences page ([06-sources-and-licences.md](06-sources-and-licences.md)), the credit lines in checks ("Idea from ...; no code copied") and the notes that say where a default number came from **stay**: they are the public record that ideas were used and nothing was copied, and several mark a check as resting on something Microsoft does not document. Earlier versions in the history are left as they are.
+- **What the repository says about other projects.** Pages that review or compare other people's tools are kept outside the repository (two were removed). The sources and licenses page ([06-sources-and-licenses.md](06-sources-and-licenses.md)), the credit lines in checks ("Idea from ...; no code copied") and the notes that say where a default number came from **stay**: they are the public record that ideas were used and nothing was copied, and several mark a check as resting on something Microsoft does not document. Earlier versions in the history are left as they are.
 - **"What to do" texts for site findings.** The maintainer reviewed and set all 26, one check at a time. The common thread of the choices: write for a site that is being **migrated or retired** (fix what the move depends on, do not repair what is about to be removed, say where Intune takes over, for example by delivering the client), and be firm on security items (remove the network access account, turn on Enhanced HTTP and the signing options now, turn PXE off where Autopilot provisions devices). A text is changed only on the maintainer's word.
 - **Site documentation is to reach the level of a full "list everything" document**, as the starting point of a migration (maintainer). All four groups are in the first round: what must be rebuilt in Intune (applications with deployment types and detection, packages, task sequences with steps, scripts, baselines and items, endpoint protection policies); who gets what (collections with rules, deployments, maintenance windows, client settings with every value); Windows updates (update point settings, update groups, deployment packages, automatic deployment rules, servicing plans); the site itself (features, update history, roles and distribution points with settings, boundaries and boundary groups in full, discovery settings, security roles). New code; nothing copied. Roadmap item 15.
 - **Maester's own report** is an opt-in: `Invoke-CmMigrationPack.ps1 -MaesterReport`. Off by default, telemetry off. The usual route for a Maester pack (install from a release, then run Maester) is in the pack's README.
@@ -54,11 +54,11 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 **Checks that read undocumented data are built now and marked unconfirmed.** (Maintainer.) Waiting for a lab would have stopped the work. Each such check is marked `DataSource = Undocumented`, says NOT VERIFIED in its help, and the report labels it. They get corrected from the first live run.
 
-**Count checks report `Info` with the numbers.** (Maintainer.) "412 applications" is neither good nor bad; the toolkit reports the count and leaves the judgement to the person planning the migration.
+**Count checks report `Info` with the numbers.** (Maintainer.) "412 applications" is neither good nor bad; the toolkit reports the count and leaves the judgment to the person planning the migration.
 
 **Copyright line: "Copyright (c) 2026 SCCM-Toolkit contributors".** (Maintainer.) Fits a project meant for reuse and outside contributions better than a personal name.
 
-**The check list comes before the checks.** (Maintainer.) A list of 42 candidate checks in four groups (cutover blockers, cloud attach readiness, site inventory, what must be replaced) was written and prioritised first; checks are built from it, high priority first. Check Ids follow that list, which is why the numbers have gaps.
+**The check list comes before the checks.** (Maintainer.) A list of 42 candidate checks in four groups (cutover blockers, cloud attach readiness, site inventory, what must be replaced) was written and prioritized first; checks are built from it, high priority first. Check Ids follow that list, which is why the numbers have gaps.
 
 **Tests must run on Windows PowerShell 5.1 and PowerShell 7.** (Maintainer.) Site servers have 5.1; administrators' machines increasingly have 7. GitHub Actions runs the unit tests under both on every push.
 
@@ -70,11 +70,11 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 
 **Product shape: split.** (Maintainer.) On-premises checks are this project's own MIT PowerShell module. The Microsoft 365 side (Intune, the cloud half of co-management, Microsoft Entra ID) will be a Maester pack, because Maester is MIT, is built on Pester, already handles sign-in and reporting, and has a community. Scripts that change things (migration, cleanup) are kept separate from both. Reasons against one combined tool: Maester has no connection to an on-premises site, and mixing read-only checks with change scripts makes "is this safe to run?" harder to answer.
 
-**Reuse of existing tools is decided piece by piece, when it matters.** (Maintainer.) The aim is an MIT foundation, working with the community instead of rewriting everything. When a piece would build on an existing tool (PSAppDeployToolkit, GPOZaurr, Testimo, IntuneManagement, OpenIntuneBaseline), its licence and fit are looked at then.
+**Reuse of existing tools is decided piece by piece, when it matters.** (Maintainer.) The aim is an MIT foundation, working with the community instead of rewriting everything. When a piece would build on an existing tool (PSAppDeployToolkit, GPOZaurr, Testimo, IntuneManagement, OpenIntuneBaseline), its license and fit are looked at then.
 
-**Licence: MIT.** (Maintainer.) It allows commercial use, reuse inside a company, and shipping to customers, and asks only that the notice is kept. It is the licence Maester uses.
+**License: MIT.** (Maintainer.) It allows commercial use, reuse inside a company, and shipping to customers, and asks only that the notice is kept. It is the license Maester uses.
 
-**Code from scripts with no licence or a share-alike licence is never copied.** (Maintainer.) The idea is re-implemented in new code. See [06-sources-and-licences.md](06-sources-and-licences.md).
+**Code from scripts with no license or a share-alike license is never copied.** (Maintainer.) The idea is re-implemented in new code. See [06-sources-and-licenses.md](06-sources-and-licenses.md).
 
 **Nothing that identifies a customer, a person or a tenant ever goes into GitHub.** (Maintainer.) This covers files, sample data, commit messages, branch names, pull request text and logs. Test data uses Contoso and Fabrikam.
 
@@ -89,7 +89,7 @@ Newest first. Each entry says what was decided, by whom, and the reason, so a la
 | cmhealth, CMHealthCheck (MIT) | Refuse to start: `#requires -RunAsAdministrator` |
 | HealthCheckToolkit Community (GPL) | Writes "[Not Administrator]" to its log and carries on; affected data is simply missing from the report |
 | SQL Server First Responder Kit, `sp_Blitz` (MIT) | Tests its permissions up front when the login is not sysadmin, skips the checks it cannot run, and carries on |
-| Testimo (licence unconfirmed) | Has a `Skipped` result, counted and coloured separately in its report |
+| Testimo (license unconfirmed) | Has a `Skipped` result, counted and colored separately in its report |
 | Maester (MIT) | A test can end as `Skipped` with a reason; the report shows skipped tests apart from passed and failed |
 
 The toolkit follows `sp_Blitz` and Maester. Refusing to start loses every check that would have worked; carrying on silently leaves a gap nobody notices.

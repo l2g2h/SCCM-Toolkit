@@ -32,7 +32,7 @@ function Get-SctWordValue {
 function Get-SctWordStatusCell {
     <#
     .SYNOPSIS
-    A table cell with the status word in its colour, bold. Internal.
+    A table cell with the status word in its color, bold. Internal.
     #>
     [CmdletBinding()]
     param([string] $Status)
@@ -480,7 +480,7 @@ $script:SctWordPackColor = @{ Failed = 'C62828'; Error = 'C62828'; Investigate =
 function Get-SctWordPackCell {
     <#
     .SYNOPSIS
-    A table cell with a Maester result word, or a "left behind" state, in its colour, bold. Internal.
+    A table cell with a Maester result word, or a "left behind" state, in its color, bold. Internal.
     #>
     [CmdletBinding()]
     param([string] $Word)
@@ -557,7 +557,7 @@ function Export-SctIntuneWordReport {
     .SYNOPSIS
     Writes the Intune and Microsoft Entra results of the Maester pack as one Word document.
     .DESCRIPTION
-    DRAFT: first version, for the maintainer to try. For the third reporting scenario (an organisation that has
+    DRAFT: first version, for the maintainer to try. For the third reporting scenario (an organization that has
     left Configuration Manager, or wants the Microsoft 365 side alone); the layout follows Export-SctWordReport
     so the two documents read alike.
 
@@ -658,7 +658,7 @@ function Export-SctIntuneWordReport {
 
     # Every test by theme (the pack's themes, by the first digit of the test number)
     [void]$body.Append((Get-MtWordParagraph -Text 'All tests by theme' -Style Heading1))
-    $themes = @(@('1', 'Can Windows devices enrol'), @('2', 'Co-management as Intune sees it'), @('3', 'Join state and identity'), @('4', 'Does Intune hold a replacement for what the site did'))
+    $themes = @(@('1', 'Can Windows devices enroll'), @('2', 'Co-management as Intune sees it'), @('3', 'Join state and identity'), @('4', 'Does Intune hold a replacement for what the site did'))
     $rank = @{ Failed = 0; Investigate = 1; Error = 2; Skipped = 3; NotRun = 4; Passed = 5 }
     foreach ($theme in $themes) {
         $themeRows = @($rows | Where-Object { "$($_.Id)" -match ('^MP\.CMMIG\.' + $theme[0] + '\d+$') } | Sort-Object { if ($rank.ContainsKey([string]$_.Result)) { $rank[[string]$_.Result] } else { 9 } }, Id)

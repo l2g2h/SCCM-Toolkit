@@ -22,8 +22,8 @@ The owner of the GitHub account that hosts it (https://github.com/l2g2h/SCCM-Too
 
 ## Why it exists
 
-- The well-known community scripts for Configuration Manager health and assessment are mostly several years old, written before or outside the Pester test framework, and many have no licence or a share-alike licence. That makes them hard to reuse in paid work or to hand to a customer. (Details: [06-sources-and-licences.md](06-sources-and-licences.md).)
-- The goal is a foundation under the MIT licence that any organization can use, including for profit, and that is built with the community instead of by one person.
+- The well-known community scripts for Configuration Manager health and assessment are mostly several years old, written before or outside the Pester test framework, and many have no license or a share-alike license. That makes them hard to reuse in paid work or to hand to a customer. (Details: [06-sources-and-licenses.md](06-sources-and-licenses.md).)
+- The goal is a foundation under the MIT license that any organization can use, including for profit, and that is built with the community instead of by one person.
 - Each check is small, documented, and unit tested, so it can be trusted, corrected, and extended one piece at a time.
 
 ## What it deliberately is not
@@ -31,7 +31,7 @@ The owner of the GitHub account that hosts it (https://github.com/l2g2h/SCCM-Too
 - **It does not change anything.** The module only sends `SELECT` queries. Scripts that change things (removing clients, cleaning up update settings, migrating applications) are planned as separate pieces, kept apart from the assessment so that running an assessment is always safe.
 - **It does not need the Configuration Manager console or its PowerShell module.** It reads the SMS Provider directly over CIM, so it runs from any Windows machine that can reach the provider.
 - **It does not look at the Microsoft 365 side** (Intune, Microsoft Entra ID). That half is planned as a pack for [Maester](https://github.com/maester365/maester), the MIT-licensed Microsoft 365 test framework, because Maester already handles sign-in, reporting and a large set of existing tests. See [05-decisions.md](05-decisions.md).
-- **It does not replace existing good tools.** Where a maintained tool already does a job well (application packaging, Group Policy analysis, Intune export), the plan is to use it alongside, within what its licence allows, not to rewrite it.
+- **It does not replace existing good tools.** Where a maintained tool already does a job well (application packaging, Group Policy analysis, Intune export), the plan is to use it alongside, within what its license allows, not to rewrite it.
 
 ## When
 
