@@ -12,7 +12,7 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 - The text of Intune test 3004 now reads "Users synchronized from Active Directory"; the "Left behind" section
   that reads that text, and its test, changed with it. A results file written by an older version of the pack
   shows that line as "Could not tell" in a newer report: run the pack again.
-- The page `docs/06-sources-and-licences.md` is now `docs/06-sources-and-licenses.md` (its web address changed).
+- The page `docs/06-sources-and-licenses.md` is now `docs/06-sources-and-licenses.md` (its web address changed).
 - Not changed: the text of the seven copied Word writer functions (they must match their source) and the LICENSE
   file.
 
