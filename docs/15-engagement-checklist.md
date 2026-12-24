@@ -40,6 +40,9 @@ do before, during and after. Draft for the maintainer to change.
 - [ ] Remove the toolkit folder and `C:\ProgramData\SccmToolkit` from machines you ran it on.
 - [ ] Remove any Intune package, Run Script or Group Policy you created for the checks, unless the customer keeps it.
 - [ ] Store results only where agreed. Nothing from a customer goes into this repository, an issue, or a pull request.
+- [ ] If you ran the Intune pack with `-MaesterReport`: hand over the folder `maester-to-share`, never the folder
+      `maester` (it names your computer and your account). Look through the copy first; its `README.txt` says
+      what was removed. Do not hand over the whole run folder without taking `maester` out.
 - [ ] If a check was wrong, open an issue with the check Id, the versions, what the check said and what the
       console shows, with every name replaced.
 
