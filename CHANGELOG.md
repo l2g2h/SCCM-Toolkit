@@ -4,7 +4,13 @@ Newest first. Versions follow `ModuleVersion` in `src/SccmToolkit/SccmToolkit.ps
 
 **Pull request numbers:** this repository was recreated on 2026-12-10 in Git's standard format (the Maester pack index could not fetch the first one, which used SHA-256). Pull requests 1 to 35 named below and in the documents, and the first two releases, are in [l2g2h/SCCM-Toolkit-Archive](https://github.com/l2g2h/SCCM-Toolkit-Archive); numbering started again at 1 here. See `docs/04-maintaining.md`, "Where the early history is".
 
-## Migration work lists: site module 0.21.0 (unreleased, not yet built from a live site)
+## The copied Word writer is checked by a test (unreleased)
+
+- `src/SccmToolkit.Word/SctWordWriter.source.json` records where the five copied writer functions come from (source,
+  commit, licence) and the SHA-256 of each source file. `tests/SccmToolkit.WordWriterCopy.Tests.ps1` fails when a
+  copied function differs from it. No function and no document changed.
+
+## Migration work lists: site module 0.21.0 (not yet built from a live site)
 
 - `Get-SctMigrationWorkList` and `Export-SctMigrationWorkList`: four lists from the site documentation (applications
   and packages, collections, policies and settings, task sequences), each row with what the site knows of its use,

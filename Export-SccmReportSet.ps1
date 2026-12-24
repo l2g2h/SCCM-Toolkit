@@ -49,13 +49,34 @@ Title of the summary page and the Word document.
 Organization the reports are for.
 
 .PARAMETER PreparedBy
-Who prepared them.
+Who prepared them. In the Word documents it overrides the branding file.
+
+.PARAMETER BrandingFile
+A JSON branding file for every Word document of the set: PreparedBy, CoverImage, CoverImageWidthInches and
+AccentColor. It is the same file the Secure Score documents of the Maester fork take, so one file gives both sets
+one look (docs/13-word-export.md; a made-up example is samples/branding.sample.json). Keep your own file outside
+any shared repository. A file that is missing stops the script before anything is written; a file that is not
+valid JSON stops it at the Word step. The summary page (index.html) does not read the file: it names who
+prepared the set only when -PreparedBy is given.
+
+.PARAMETER CoverImage
+A PNG or JPEG picture for the cover of every Word document. Overrides the branding file. A file that is missing
+stops the script before anything is written.
+
+.PARAMETER AccentColor
+Color of the title, headings and table headers of the Word documents as six hexadecimal digits, for example
+1F3864. Overrides the branding file. The HTML pages keep their own colors.
 
 .PARAMETER NoWord
 Do not write the Word document.
 
 .EXAMPLE
 .\Export-SccmReportSet.ps1 -ResultPath .\Output\20261207-124200\results.json -PreparedFor 'Contoso'
+
+.EXAMPLE
+.\Export-SccmReportSet.ps1 -ResultPath .\Output\20261207-124200\results.json -BrandingFile C:\Branding\branding.json -PreparedFor 'Contoso'
+
+Every Word document of the set gets the cover picture, the name and the color of the branding file.
 
 .EXAMPLE
 .\Export-SccmReportSet.ps1 -ResultPath .\Output\20261207-124200\results.json -PackResultPath .\PackOutput\20261207-130000\results.json -DeviceResultPath \\server\share\SccmToolkit
@@ -73,6 +94,9 @@ param(
     [string] $Title = 'Configuration Manager assessment',
     [string] $PreparedFor = '',
     [string] $PreparedBy = '',
+    [string] $BrandingFile,
+    [string] $CoverImage,
+    [string] $AccentColor,
     [switch] $NoWord
 )
 
@@ -80,6 +104,21 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 function Write-Step { param([string] $Text) Write-Host $Text }
+
+# ---- The look of the Word documents ----------------------------------------------------------------------
+# Only what was given is passed on, so that a value in the branding file is not replaced by an empty one.
+# The two files are looked for now, so a wrong path stops the script before half a report set is written.
+$wordLook = @{}
+if ($PreparedBy) { $wordLook['PreparedBy'] = $PreparedBy }
+if ($BrandingFile) {
+    if (-not (Test-Path -LiteralPath $BrandingFile -PathType Leaf)) { throw "The branding file was not found: $BrandingFile" }
+    $wordLook['BrandingFile'] = $BrandingFile
+}
+if ($CoverImage) {
+    if (-not (Test-Path -LiteralPath $CoverImage -PathType Leaf)) { throw "The cover picture was not found: $CoverImage" }
+    $wordLook['CoverImage'] = $CoverImage
+}
+if ($AccentColor) { $wordLook['AccentColor'] = $AccentColor }
 
 # ---- Which scenario? -------------------------------------------------------------------------------------
 if (-not $Scenario) {
@@ -136,7 +175,7 @@ if ($Scenario -eq 'Intune') {
         Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Word\SccmToolkit.Word.psd1') -Force
         $leftArgs = @{ PackResult = $pack }
         if ($DeviceResultPath) { $leftArgs['DeviceResultPath'] = $DeviceResultPath }
-        Export-SctIntuneWordReport -PackResultPath $PackResultPath -Path (Join-Path $Path 'Intune.docx') -LeftBehind @(Get-SctLeftBehind @leftArgs) -Title $Title -PreparedFor $PreparedFor -PreparedBy $PreparedBy | Out-Null
+        Export-SctIntuneWordReport -PackResultPath $PackResultPath -Path (Join-Path $Path 'Intune.docx') -LeftBehind @(Get-SctLeftBehind @leftArgs) -Title $Title -PreparedFor $PreparedFor @wordLook | Out-Null
         $files.Add([pscustomobject]@{ File = 'Intune.docx'; Text = 'Word document'; About = 'The same as one document to hand over: what is left behind, what needs attention and what to do, every test.' })
     }
     else { Write-Step '      skipped: -NoWord' }
@@ -203,7 +242,8 @@ else { Write-Step '      skipped: no -DeviceResultPath given' }
 Write-Step '[5/6] Word document'
 if (-not $NoWord) {
     Import-Module (Join-Path $PSScriptRoot 'src\SccmToolkit.Word\SccmToolkit.Word.psd1') -Force
-    $word = @{ Result = $rows; Path = (Join-Path $Path 'Assessment.docx'); Title = $Title; PreparedFor = $PreparedFor; PreparedBy = $PreparedBy }
+    $word = @{ Result = $rows; Path = (Join-Path $Path 'Assessment.docx'); Title = $Title; PreparedFor = $PreparedFor }
+    foreach ($key in $wordLook.Keys) { $word[$key] = $wordLook[$key] }
     if ($DeviceResultPath) { $word['DeviceResultPath'] = $DeviceResultPath }
     # "What to do" per finding, from the site module's table.
     $advice = @{}
@@ -216,7 +256,7 @@ if (-not $NoWord) {
     # The site documentation as Word, when the run that wrote the results also wrote its documentation folder.
     $inventoryFile = Join-Path (Join-Path (Split-Path -Parent $ResultPath) 'documentation') 'site-inventory.json'
     if (Test-Path -LiteralPath $inventoryFile) {
-        Export-SctSiteWordDocument -InventoryPath $inventoryFile -Path (Join-Path $Path 'Site documentation.docx') -Title "${Title}: site documentation" -PreparedFor $PreparedFor -PreparedBy $PreparedBy | Out-Null
+        Export-SctSiteWordDocument -InventoryPath $inventoryFile -Path (Join-Path $Path 'Site documentation.docx') -Title "${Title}: site documentation" -PreparedFor $PreparedFor @wordLook | Out-Null
         $files.Add([pscustomobject]@{ File = 'Site documentation.docx'; Text = 'Site documentation (Word)'; About = 'Every listing of the site documentation as one document; long listings are cut at 200 rows and point to the data files.' })
     }
     else { Write-Step '      no documentation folder beside the results: the Word site documentation is left out' }

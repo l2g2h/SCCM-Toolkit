@@ -30,6 +30,27 @@ Describe 'Export-SccmReportSet.ps1' {
         foreach ($f in $r.Files) { Test-Path -LiteralPath (Join-Path $r.Folder $f) | Should -Be $true }
         (Get-Content -LiteralPath $r.Index -Raw) | Should -Match 'Prepared for Contoso'
     }
+    It 'brands every Word document of the set from one branding file, and stops before writing when the file is missing' {
+        $brandingFile = Join-Path $TestDrive 'branding.json'
+        Set-Content -LiteralPath $brandingFile -Value '{ "PreparedBy": "Contoso Consulting", "AccentColor": "AA0000" }'
+        $r = & $script:Script -ResultPath (Join-Path $script:Run 'results.json') -Path (Join-Path $TestDrive 'branded') -BrandingFile $brandingFile -PreparedFor 'Fabrikam' 6>$null
+        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+        $zip = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $r.Folder 'Assessment.docx'))
+        try {
+            $parts = @{}
+            foreach ($part in 'word/document.xml', 'word/styles.xml') {
+                $reader = New-Object System.IO.StreamReader($zip.GetEntry($part).Open())
+                try { $parts[$part] = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            }
+        }
+        finally { $zip.Dispose() }
+        # The script's own empty -PreparedBy must not wipe out the name in the file.
+        $parts['word/document.xml'] | Should -Match 'Prepared by Contoso Consulting for Fabrikam'
+        $parts['word/styles.xml'] | Should -Match 'w:styleId="Title".*?<w:color w:val="AA0000"/>'
+        $never = Join-Path $TestDrive 'never-written'
+        { & $script:Script -ResultPath (Join-Path $script:Run 'results.json') -Path $never -BrandingFile (Join-Path $TestDrive 'no-such.json') 6>$null } | Should -Throw '*The branding file was not found*'
+        Test-Path -LiteralPath $never | Should -Be $false
+    }
     It 'picks the scenario from the files given and names it on the summary page' {
         $r = & $script:Script -ResultPath (Join-Path $script:Run 'results.json') -Path (Join-Path $TestDrive 's1') -NoWord 6>$null
         $r.Scenario | Should -Be 'Site'

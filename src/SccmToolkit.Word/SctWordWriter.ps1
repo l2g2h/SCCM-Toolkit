@@ -2,7 +2,10 @@
 #
 # Source:  https://github.com/l2g2h/maester-secure-score  folder powershell/internal/report/word
 # Commit:  e413719 (copied 2026-12-08; first copy was 16a9c22 on 2026-12-07)
-# Files:   ConvertTo-MtWordText, Get-MtWordRun, Get-MtWordParagraph, Get-MtWordTable, Export-MtWordDocument
+# Files:   ConvertTo-MtWordText, Get-MtWordRun, Get-MtWordParagraph, Get-MtWordTable, Export-MtWordDocument,
+#          Get-MtWordLink, Get-MtWordImageSize (seven functions; the last two were added to the copy on
+#          2026-12-24 for hyperlinks and the cover picture, and are the same at this commit as at the head of
+#          the source on that day)
 # Licence: MIT, as that repository's LICENSE (Copyright (c) 2024 Maester Team); the Word writer was added in the fork.
 #
 # The function names are kept exactly as in the source so the two copies can be compared line by line.
@@ -13,6 +16,10 @@
 # SYNC RULE (maintainer, 2026-12-07): whenever the Word writer changes in either repository, the other is told
 # (handoffs/workstream-sccm-log.md and handoffs/workstream-maester-log.md, "Requests for other chats") and this
 # file is copied again with the new commit named above.
+#
+# CHECKED BY A TEST (2026-12-24): SctWordWriter.source.json beside this file records the source commit and the
+# SHA-256 of each source file; tests/SccmToolkit.WordWriterCopy.Tests.ps1 fails when a function here differs.
+# After copying again, update that file in the same pull request.
 
 
 function ConvertTo-MtWordText {
@@ -401,4 +408,117 @@ $declaration
     }
 
     return $fullPath
+}
+
+function Get-MtWordLink {
+    <#
+    .SYNOPSIS
+        Returns the WordprocessingML for a hyperlink and records its relationship.
+
+    .DESCRIPTION
+        A hyperlink in a Word document points at a relationship of the document part. This adds that
+        relationship to the list it is given and returns the run that shows the link.
+
+        A tenant ID in the address (the tid parameter Microsoft adds to portal links) is removed, so that a
+        document passed on to others does not carry it. The portal picks the tenant from the reader's sign-in.
+
+        An address that is not http or https is returned as plain text, not as a link.
+
+    .PARAMETER Url
+        The address the link opens.
+
+    .PARAMETER Text
+        The text shown for the link.
+
+    .PARAMETER Relationship
+        The list of relationship elements of the document. The link's relationship is added to it.
+
+    .PARAMETER Size
+        Font size in half-points. Zero keeps the size of the paragraph style.
+
+    .EXAMPLE
+        $relationships = [System.Collections.Generic.List[string]]::new()
+        Get-MtWordLink -Url 'https://security.microsoft.com/securescore' -Text 'Open' -Relationship $relationships
+
+        Returns the run for a link with the text Open and adds its relationship to $relationships.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Url,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string] $Text,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.List[string]] $Relationship,
+
+        [int] $Size = 0
+    )
+
+    if ($Url -notmatch '^https?://') { return Get-MtWordRun -Text $Text -Size $Size }
+
+    # Drop the tenant ID parameter, then tidy the separators it leaves behind.
+    $address = [regex]::Replace($Url, '(?i)(?<=[?&])tid=[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}&?', '')
+    $address = $address -replace '[?&]$', ''
+
+    $id = "rIdLink$($Relationship.Count + 1)"
+    $Relationship.Add("<Relationship Id=`"$id`" Type=`"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink`" Target=`"$(ConvertTo-MtWordText $address)`" TargetMode=`"External`"/>")
+    $sizeXml = if ($Size -gt 0) { "<w:sz w:val=`"$Size`"/><w:szCs w:val=`"$Size`"/>" } else { '' }
+    return "<w:hyperlink r:id=`"$id`" w:history=`"1`"><w:r><w:rPr><w:rStyle w:val=`"Hyperlink`"/>$sizeXml</w:rPr><w:t xml:space=`"preserve`">$(ConvertTo-MtWordText $Text)</w:t></w:r></w:hyperlink>"
+}
+
+function Get-MtWordImageSize {
+    <#
+    .SYNOPSIS
+        Returns the width and height in pixels of a PNG or JPEG image.
+
+    .DESCRIPTION
+        Reads the size from the file header, without System.Drawing, so it works on every platform. An image
+        that is neither PNG nor JPEG gives a width and height of zero.
+
+    .PARAMETER Bytes
+        The content of the image file.
+
+    .EXAMPLE
+        Get-MtWordImageSize -Bytes ([System.IO.File]::ReadAllBytes('./cover.png'))
+
+        Returns an object with Width, Height and Extension.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [byte[]] $Bytes
+    )
+
+    if ($Bytes.Length -gt 24 -and $Bytes[0] -eq 0x89 -and $Bytes[1] -eq 0x50 -and $Bytes[2] -eq 0x4E -and $Bytes[3] -eq 0x47) {
+        $width = ([int]$Bytes[16] -shl 24) -bor ([int]$Bytes[17] -shl 16) -bor ([int]$Bytes[18] -shl 8) -bor [int]$Bytes[19]
+        $height = ([int]$Bytes[20] -shl 24) -bor ([int]$Bytes[21] -shl 16) -bor ([int]$Bytes[22] -shl 8) -bor [int]$Bytes[23]
+        return [pscustomobject]@{ Width = $width; Height = $height; Extension = 'png' }
+    }
+
+    if ($Bytes.Length -gt 4 -and $Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xD8) {
+        $i = 2
+        while ($i + 9 -lt $Bytes.Length) {
+            if ($Bytes[$i] -ne 0xFF) { $i++; continue }
+            $marker = $Bytes[$i + 1]
+            # A start-of-frame marker holds the size. C4, C8 and CC are not frames.
+            if ($marker -ge 0xC0 -and $marker -le 0xCF -and $marker -notin 0xC4, 0xC8, 0xCC) {
+                $height = ([int]$Bytes[$i + 5] -shl 8) -bor [int]$Bytes[$i + 6]
+                $width = ([int]$Bytes[$i + 7] -shl 8) -bor [int]$Bytes[$i + 8]
+                return [pscustomobject]@{ Width = $width; Height = $height; Extension = 'jpeg' }
+            }
+            $length = ([int]$Bytes[$i + 2] -shl 8) -bor [int]$Bytes[$i + 3]
+            if ($length -lt 2) { break }
+            $i += 2 + $length
+        }
+    }
+
+    return [pscustomobject]@{ Width = 0; Height = 0; Extension = '' }
 }
