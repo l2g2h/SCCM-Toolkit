@@ -13,6 +13,10 @@
 # SYNC RULE (maintainer, 2026-12-07): whenever the Word writer changes in either repository, the other is told
 # (handoffs/workstream-sccm-log.md and handoffs/workstream-maester-log.md, "Requests for other chats") and this
 # file is copied again with the new commit named above.
+#
+# CHECKED BY A TEST (2026-12-24): SctWordWriter.source.json beside this file records the source commit and the
+# SHA-256 of each source file; tests/SccmToolkit.WordWriterCopy.Tests.ps1 fails when a function here differs.
+# After copying again, update that file in the same pull request.
 
 
 function ConvertTo-MtWordText {

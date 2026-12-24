@@ -35,6 +35,13 @@ https://github.com/l2g2h/maester-secure-score (folder `powershell/internal/repor
 file `src/SccmToolkit.Word/SctWordWriter.ps1`; its header names the commit it was copied from.
 
 - Do not edit the copied functions here. Change them in the fork, then copy again and update the commit in the header.
+- **A test enforces this** (since 2026-12-24): `src/SccmToolkit.Word/SctWordWriter.source.json` records the source
+  commit and the SHA-256 of each of the five source files, and `tests/SccmToolkit.WordWriterCopy.Tests.ps1` rebuilds
+  each file's bytes from the function's text here and compares. It fails when a copied function was edited, is
+  missing, is defined a second time in the module, or when the header and the record name different commits. After
+  copying again, update the commit, the date and the hashes in that file in the same pull request.
+- Project rule (maintainer, 2026-12-24): every project builds its own Word documents from its own repository with a
+  copy of this writer; no project needs another project's repository to make a Word file.
 - Whenever the writer changes in either repository, the other is told, so every place that uses it gets the
   improvement (maintainer's rule, 2026-12-07).
 - What the copy changes, and nothing else: the byte order mark is removed, three characters outside ASCII are written

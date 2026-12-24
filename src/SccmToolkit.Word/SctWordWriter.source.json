@@ -1,0 +1,37 @@
+{
+  "About": "Record of where the copied Word writer in SctWordWriter.ps1 comes from. tests/SccmToolkit.WordWriterCopy.Tests.ps1 fails when a copied function no longer matches the hash recorded here. Do not edit a copied function in this repository: change it in the source, copy again, and update Commit, CopiedOn and the hashes in the same pull request.",
+  "Source": "https://github.com/l2g2h/maester-secure-score",
+  "Folder": "powershell/internal/report/word",
+  "Commit": "e413719",
+  "CopiedOn": "2026-12-08",
+  "HashesCheckedOn": "2026-12-24",
+  "License": "MIT, as the source repository's LICENSE (Copyright (c) 2024 Maester Team)",
+  "HowTheHashIsMade": "SHA-256 of the source file exactly as it is in the source repository: a UTF-8 byte order mark, the function's text with line feed line endings, and one final line feed. The test rebuilds those bytes from the function's text in SctWordWriter.ps1, so the copy is compared with the source's own file hash.",
+  "Files": [
+    {
+      "Function": "ConvertTo-MtWordText",
+      "SourceFile": "powershell/internal/report/word/ConvertTo-MtWordText.ps1",
+      "Sha256": "2d48415aba6227fb62c2686f23b955e67df4cd226eff4185c4f94790c266cc95"
+    },
+    {
+      "Function": "Get-MtWordRun",
+      "SourceFile": "powershell/internal/report/word/Get-MtWordRun.ps1",
+      "Sha256": "ff5a97ff1cd9eb674032809aec5cc41ff0c72fa6506bf14ee8068636e9f5edb2"
+    },
+    {
+      "Function": "Get-MtWordParagraph",
+      "SourceFile": "powershell/internal/report/word/Get-MtWordParagraph.ps1",
+      "Sha256": "e06e62233068df33e5a0f3e8215fda49502178cdb0d7c279a12176bd387c030c"
+    },
+    {
+      "Function": "Get-MtWordTable",
+      "SourceFile": "powershell/internal/report/word/Get-MtWordTable.ps1",
+      "Sha256": "4440afbf7b853cd0f1eef4938b994d0c50133e21cbe7c16a64a89c2dfb8b6467"
+    },
+    {
+      "Function": "Export-MtWordDocument",
+      "SourceFile": "powershell/internal/report/word/Export-MtWordDocument.ps1",
+      "Sha256": "daed4671842a6ce83cb97189bd2b39d51577689c3f5df5230872d56b98c2182c"
+    }
+  ]
+}
